@@ -102,8 +102,9 @@ jobs:
   publish:
     name: Publish Image (GHCR)
     needs: [ci-gate]
-    # main-only, mirrors the deploy gate so the public image tracks main.
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # main-only, mirrors the deploy gate so the public image tracks main. A pure conjunction
+    # with no `||`, so a tag ref can never satisfy it and no tag ancestry step is needed.
+    if: github.ref == 'refs/heads/main' && contains(fromJSON('["push","workflow_dispatch"]'), github.event_name)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -130,7 +131,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push to GHCR
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           # Pin to the deploy target architecture.
@@ -146,7 +147,7 @@ jobs:
     name: Deploy (Azure Container Apps)
     needs: [ci-gate, publish]
     # main-only: the explicit ref check also blocks workflow_dispatch from a feature branch.
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/main' && contains(fromJSON('["push","workflow_dispatch"]'), github.event_name)
     runs-on: ubuntu-latest
     # The revision check allows 300s and the three probe loops 675s plus the wrong-key
     # probe, after ARM and restart.
@@ -528,6 +529,11 @@ jobs:
 
       - name: Test deploy safety
         run: python3 .github/scripts/test_ci_deploy_safety.py
+
+      - name: Assert every ci.yml job is gated
+        env:
+          GATE_EXEMPT: publish deploy
+        run: python3 .github/scripts/assert_gate_coverage.py .github/workflows/ci.yml
 
       # Directory mode: a new workflow file must either carry its own gate job or be named
       # here deliberately. These four are gated by branch-ruleset entries, a schedule, or
