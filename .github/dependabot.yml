@@ -69,3 +69,7 @@ updates:
       actions:
         patterns:
           - "*"
+    ignore:
+      # trufflehog is pinned only inside the canonical secret-sweep.yml, which is
+      # re-synced verbatim from fixportal-agents-skills; bumps land there, not here.
+      - dependency-name: "trufflesecurity/trufflehog"
