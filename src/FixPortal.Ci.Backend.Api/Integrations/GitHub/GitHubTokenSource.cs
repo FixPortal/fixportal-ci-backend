@@ -94,7 +94,13 @@ public sealed class GitHubAppTokenSource(
             {
                 return await MintAsync(ct);
             }
-            catch (Exception ex) when (ex is GitHubAuthException or HttpRequestException)
+            // Every way a mint can fail arms the backoff: besides an auth refusal or a non-success
+            // status, GitHub can answer 200 with no token or malformed JSON, and a hung mint times out.
+            // A caller's own cancellation is not a mint failure and propagates.
+            catch (Exception ex)
+                when (ex is GitHubAuthException or HttpRequestException or InvalidOperationException or JsonException
+                    || ex is TaskCanceledException && !ct.IsCancellationRequested
+                )
             {
                 _mintFailedUntil = clock.GetCurrentInstant() + MintFailureBackoff;
                 _mintFailureWasAuth = ex is GitHubAuthException;

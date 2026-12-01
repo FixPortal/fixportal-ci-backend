@@ -96,6 +96,8 @@ public class AdminOptionsValidationTests
     [InlineData("Dashboard:MergedPrRefreshSeconds", "*Dashboard:MergedPrRefreshSeconds*")]
     [InlineData("Dashboard:JobLanes:0:RefreshSeconds", "*Dashboard:JobLanes:RefreshSeconds*")]
     [InlineData("Dashboard:JobLanes:0:MaxRunsToScan", "*Dashboard:JobLanes:MaxRunsToScan*")]
+    // G15: the registration in Program.cs, not just the helper, must run at startup.
+    [InlineData("MergeState:RefreshSeconds", "*MergeState:RefreshSeconds*")]
     public void Other_non_positive_dashboard_cadences_and_scan_limits_are_rejected_at_startup(
         string setting,
         string expectedMessage

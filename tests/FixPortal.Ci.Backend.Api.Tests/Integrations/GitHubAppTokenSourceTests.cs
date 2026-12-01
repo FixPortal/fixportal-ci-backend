@@ -176,6 +176,11 @@ public sealed class GitHubAppTokenSourceTests : IDisposable
         // SAME handler — the source's installation-id cache is the thing under test.
         public HttpStatusCode? MintStatusOverride;
 
+        // Mint failures that are neither an auth refusal nor a non-success status (E10).
+        public string? MintBodyOverride;
+        public Exception? MintThrows;
+        public Action? OnMint;
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken
@@ -198,7 +203,10 @@ public sealed class GitHubAppTokenSourceTests : IDisposable
             var (status, body) =
                 request.Method == HttpMethod.Get
                     ? (HttpStatusCode.OK, """{"id":4242}""")
-                    : (MintStatusOverride ?? mintStatus, mintBody.Replace("__EXPIRES_AT__", expiresAt));
+                    : (
+                        MintStatusOverride ?? mintStatus,
+                        (MintBodyOverride ?? mintBody).Replace("__EXPIRES_AT__", expiresAt)
+                    );
             if (request.Method == HttpMethod.Get)
             {
                 InstallationLookups++;
@@ -206,6 +214,11 @@ public sealed class GitHubAppTokenSourceTests : IDisposable
             else
             {
                 Mints++;
+                OnMint?.Invoke();
+                if (MintThrows is not null)
+                {
+                    throw MintThrows;
+                }
             }
             return Task.FromResult(
                 new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") }
@@ -419,6 +432,66 @@ public sealed class GitHubAppTokenSourceTests : IDisposable
         clock.Advance(Duration.FromMinutes(5));
         var expired = () => source.GetTokenAsync(TestContext.Current.CancellationToken);
         _ = await expired.Should().ThrowAsync<HttpRequestException>();
+    }
+
+    // E10: any mint failure, not only an auth or HTTP-status one, must arm the backoff and keep
+    // serving the still-valid token. An empty token, a malformed body or a mint timeout used to
+    // escape the catch, so every worker re-signed a JWT and re-POSTed each cycle and the token
+    // inside the refresh margin was dropped.
+    [Theory]
+    [InlineData("empty-token")]
+    [InlineData("malformed-json")]
+    [InlineData("timeout")]
+    public async Task Any_mint_failure_inside_the_refresh_margin_arms_the_backoff_and_serves_the_valid_token(
+        string failure
+    )
+    {
+        var clock = new FakeClock(Now);
+        var handler = new MintHandler("""{"token":"ghs_test","expires_at":"__EXPIRES_AT__"}""");
+        var source = CreateMinting(handler, clock);
+        _ = await source.GetTokenAsync(TestContext.Current.CancellationToken);
+        clock.Advance(Duration.FromMinutes(26));
+        switch (failure)
+        {
+            case "empty-token":
+                handler.MintBodyOverride = "{}";
+                break;
+            case "malformed-json":
+                handler.MintBodyOverride = "not json";
+                break;
+            default:
+                handler.MintThrows = new TaskCanceledException("mint timed out");
+                break;
+        }
+
+        var first = await source.GetTokenAsync(TestContext.Current.CancellationToken);
+        var insideBackoff = await source.GetTokenAsync(TestContext.Current.CancellationToken);
+
+        _ = first.Should().Be("ghs_test");
+        _ = insideBackoff.Should().Be("ghs_test");
+        _ = handler.Mints.Should().Be(2, "the failed mint arms the backoff, so the second call must not re-POST");
+    }
+
+    [Fact]
+    public async Task A_caller_cancellation_during_the_mint_propagates_and_arms_no_backoff()
+    {
+        var clock = new FakeClock(Now);
+        var handler = new MintHandler("""{"token":"ghs_test","expires_at":"__EXPIRES_AT__"}""");
+        var source = CreateMinting(handler, clock);
+        _ = await source.GetTokenAsync(TestContext.Current.CancellationToken);
+        clock.Advance(Duration.FromMinutes(26));
+        using var cancelled = new CancellationTokenSource();
+        handler.OnMint = () => cancelled.Cancel();
+        handler.MintThrows = new TaskCanceledException("caller cancelled", null, cancelled.Token);
+
+        var act = () => source.GetTokenAsync(cancelled.Token);
+        _ = await act.Should().ThrowAsync<OperationCanceledException>();
+        handler.OnMint = null;
+
+        handler.MintThrows = null;
+        var next = await source.GetTokenAsync(TestContext.Current.CancellationToken);
+        _ = next.Should().Be("ghs_test");
+        _ = handler.Mints.Should().Be(3, "a cancelled caller is not a mint failure, so the next call mints again");
     }
 
     [Fact]

@@ -143,6 +143,16 @@ jobs:
             ghcr.io/fixportal/fixportal-ci-backend:latest
             ghcr.io/fixportal/fixportal-ci-backend:sha-${{ github.sha }}
 
+      # G19: the deploy probes read the in-memory snapshot, so a dropped venv, git or chown leaves
+      # the board looking healthy while metrics and snapshot persistence fail soft. Run the image
+      # that was just published as the non-root user it ships with. This job gates `deploy`.
+      - name: Smoke-test the published image
+        env:
+          IMAGE: ghcr.io/fixportal/fixportal-ci-backend:sha-${{ github.sha }}
+        run: >
+          docker run --rm --entrypoint sh "$IMAGE" -c
+          'set -e; git --version; lizard --version; touch /app/data/.write-probe; rm /app/data/.write-probe; test "$(id -u)" != 0'
+
   deploy:
     name: Deploy (Azure Container Apps)
     needs: [ci-gate, publish]
