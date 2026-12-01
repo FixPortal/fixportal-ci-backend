@@ -334,7 +334,7 @@ public class BicepEnvironmentBindingTests
 
     private static string MainBicep() => Path.Join(RepoRoot(), "deploy", "bicep", "main.bicep");
 
-    private static string RepoRoot()
+    internal static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Join(dir.FullName, "FixPortal.Ci.Backend.slnx")))
