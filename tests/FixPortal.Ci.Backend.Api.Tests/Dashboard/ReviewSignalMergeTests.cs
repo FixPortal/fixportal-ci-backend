@@ -337,6 +337,29 @@ public partial class ReviewSignalEnrichmentWorkerCollectTests
 
         public int GraphQlCalls => _graphQlCalls;
 
+        // The open-PR listing opens every sweep, so its Nth arrival proves sweep N-1 ran to
+        // completion: the loop is sequential and the next sweep cannot start before the last ends.
+        private readonly Dictionary<int, TaskCompletionSource> _pullsArrivals = [];
+        private int _pullsCalls;
+
+        public Task PullsRequestNumber(int n)
+        {
+            lock (_pullsArrivals)
+            {
+                return ArrivalFor(n).Task;
+            }
+        }
+
+        private TaskCompletionSource ArrivalFor(int n)
+        {
+            if (!_pullsArrivals.TryGetValue(n, out var arrival))
+            {
+                arrival = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _pullsArrivals[n] = arrival;
+            }
+            return arrival;
+        }
+
         // Query string of every code-scanning alerts request, in arrival order.
         public List<string> AlertQueries { get; } = [];
 
@@ -370,6 +393,13 @@ public partial class ReviewSignalEnrichmentWorkerCollectTests
         {
             var path = request.RequestUri!.AbsolutePath;
             var isAlertsRequest = path.Contains("code-scanning/alerts", StringComparison.Ordinal);
+            if (path.EndsWith("/pulls", StringComparison.Ordinal))
+            {
+                lock (_pullsArrivals)
+                {
+                    ArrivalFor(++_pullsCalls).TrySetResult();
+                }
+            }
             if (isAlertsRequest || path.Contains("secret-scanning/alerts", StringComparison.Ordinal))
             {
                 ScanningEndpointCalled = true;
@@ -1194,6 +1224,66 @@ public partial class ReviewSignalEnrichmentWorkerCollectTests
                 FailureServed.TrySetResult();
             }
         }
+    }
+
+    // D6: a pull request GitHub refuses by alias must keep a dirty watermark, so the next sweep
+    // queries it again. Committing the watermark observed this sweep would report a pull request the
+    // token cannot read as up to date forever. The refused PR is absent from the cache, so
+    // ReviewSignalPriority cannot rescue it: the watermark diff is the only thing that retries it.
+    [Fact]
+    public async Task A_pull_request_refused_by_alias_is_queried_again_on_the_next_sweep()
+    {
+        const string refused = """
+            {"errors":[{"type":"FORBIDDEN","path":["repository","pr181"],"message":"Resource not accessible by personal access token"}]}
+            """;
+        var handler = new RoutingHandler(refused, HttpStatusCode.OK, "[]");
+        var timeProvider = new TrackingFakeTimeProvider();
+        using var http = new HttpClient(handler);
+        http.BaseAddress = new Uri("https://api.github.com/");
+        var dashboardOptions = Options.Create(new DashboardOptions { SnapshotPath = "x", RefreshSeconds = 20 });
+        var gitHubOptions = Options.Create(new GitHubOptions { Owner = "FixPortal", Token = "t" });
+        var client = new GitHubOrgClient(http, gitHubOptions, dashboardOptions, new GitHubETagStore());
+        var clock = new FakeClock(Instant.FromUtc(2026, 1, 1, 0, 0));
+        var worker = new ReviewSignalEnrichmentWorker(
+            client,
+            new GitHubInventoryCache(client, clock, dashboardOptions),
+            new PerRepoCache<IReadOnlyDictionary<int, CachedReviewSignals>>(clock, Duration.FromSeconds(180)),
+            Options.Create(
+                new ReviewSignalsOptions
+                {
+                    Reviewers = [new ReviewerOptions { Name = "CodeQL", Source = ReviewerSource.CodeScanning }],
+                    RefreshSeconds = 60,
+                }
+            ),
+            gitHubOptions,
+            timeProvider,
+            clock,
+            NullLogger<ReviewSignalEnrichmentWorker>.Instance
+        );
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await timeProvider.InitialDelayScheduled.Task.WaitAsync(
+            TimeSpan.FromSeconds(30),
+            TestContext.Current.CancellationToken
+        );
+        timeProvider.Advance(TimeSpan.FromSeconds(15));
+        await timeProvider.SteadyStateTimerScheduled.Task.WaitAsync(
+            TimeSpan.FromSeconds(30),
+            TestContext.Current.CancellationToken
+        );
+        _ = handler.GraphQlCalls.Should().Be(1, "the cold-start sweep asked for the one dirty pull request");
+
+        // Sweep 2 and then sweep 3: the third listing can only arrive once sweep 2 has finished.
+        timeProvider.Advance(TimeSpan.FromSeconds(60));
+        await handler.PullsRequestNumber(2).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        timeProvider.Advance(TimeSpan.FromSeconds(60));
+        await handler.PullsRequestNumber(3).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        _ = handler
+            .GraphQlCalls.Should()
+            .BeGreaterThanOrEqualTo(2, "a refused pull request must stay dirty and be queried again, not certified");
+
+        await worker.StopAsync(TestContext.Current.CancellationToken);
     }
 
     // H5: the per-repo signal cache expires after 3x the refresh cadence, and a null

@@ -1625,6 +1625,34 @@ public class DashboardEndpointTests(WebApplicationFactory<Program> factory)
         _ = response.StatusCode.Should().Be(expected);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         _ = body.Should().NotContain(sentinel).And.NotContain("private-repo");
+        // F7: the body states the verdict, so a probe or a person reading it is not misled.
+        using var doc = JsonDocument.Parse(body);
+        _ = doc
+            .RootElement.GetProperty("status")
+            .GetString()
+            .Should()
+            .Be(expected == HttpStatusCode.OK ? "Alive" : "Stalled");
+    }
+
+    // B4/G17: with no origin configured the CORS policy allows none, so a browser on any other
+    // origin gets no Access-Control-Allow-Origin header from the public snapshot.
+    [Fact]
+    public async Task Cors_should_allow_no_origin_when_none_is_configured()
+    {
+        var client = factory
+            .WithWebHostBuilder(builder =>
+            {
+                _ = builder.UseSetting("GitHub:Token", "test-token");
+                _ = builder.ConfigureServices(services => services.RemoveAll<IHostedService>());
+            })
+            .CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/health");
+        request.Headers.Add("Origin", "https://evil.example.test");
+
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        _ = response.StatusCode.Should().Be(HttpStatusCode.OK);
+        _ = response.Headers.Contains("Access-Control-Allow-Origin").Should().BeFalse();
     }
 
     // CB-C2: /api/health is unauthenticated, so it must never echo state.LastAuthError
