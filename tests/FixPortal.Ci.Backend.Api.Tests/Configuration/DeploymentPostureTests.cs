@@ -176,17 +176,6 @@ public class DeploymentPostureTests
             CultureInfo.InvariantCulture
         );
 
-    private static string Read(params string[] relative) => File.ReadAllText(Path.Join([RepoRoot(), .. relative]));
-
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Join(dir.FullName, "FixPortal.Ci.Backend.slnx")))
-        {
-            dir = dir.Parent;
-        }
-
-        return dir?.FullName
-            ?? throw new InvalidOperationException("FixPortal.Ci.Backend.slnx not found above the test binaries.");
-    }
+    private static string Read(params string[] relative) =>
+        File.ReadAllText(Path.Join([BicepEnvironmentBindingTests.RepoRoot(), .. relative]));
 }

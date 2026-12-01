@@ -176,7 +176,7 @@ public sealed class GitHubAppTokenSourceTests : IDisposable
         // SAME handler — the source's installation-id cache is the thing under test.
         public HttpStatusCode? MintStatusOverride;
 
-        // Mint failures that are neither an auth refusal nor a non-success status (E10).
+        // Mint failures that are neither an auth refusal nor a non-success status.
         public string? MintBodyOverride;
         public Exception? MintThrows;
         public Action? OnMint;
@@ -434,10 +434,10 @@ public sealed class GitHubAppTokenSourceTests : IDisposable
         _ = await expired.Should().ThrowAsync<HttpRequestException>();
     }
 
-    // E10: any mint failure, not only an auth or HTTP-status one, must arm the backoff and keep
-    // serving the still-valid token. An empty token, a malformed body or a mint timeout used to
-    // escape the catch, so every worker re-signed a JWT and re-POSTed each cycle and the token
-    // inside the refresh margin was dropped.
+    // Any mint failure, not only an auth or HTTP-status one, must arm the backoff and keep
+    // serving the still-valid token. If an empty token, a malformed body or a mint timeout
+    // escaped the catch, every worker would re-sign a JWT and re-POST each cycle and the token
+    // inside the refresh margin would be dropped.
     [Theory]
     [InlineData("empty-token")]
     [InlineData("malformed-json")]
