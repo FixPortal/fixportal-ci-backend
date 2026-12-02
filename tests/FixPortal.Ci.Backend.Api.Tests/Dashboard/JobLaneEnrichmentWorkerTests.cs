@@ -28,6 +28,7 @@ public sealed class JobLaneEnrichmentWorkerTests : IDisposable
         public int JobsCallCount;
         public string? FailWorkflowsForRepo;
         public bool MatchDeployJob;
+        public bool FailJobs;
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -82,6 +83,10 @@ public sealed class JobLaneEnrichmentWorkerTests : IDisposable
             if (path.Contains("/jobs", StringComparison.Ordinal))
             {
                 _ = Interlocked.Increment(ref JobsCallCount);
+                if (FailJobs)
+                {
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway));
+                }
                 if (MatchDeployJob)
                 {
                     return Task.FromResult(
@@ -209,6 +214,34 @@ public sealed class JobLaneEnrichmentWorkerTests : IDisposable
         _ = cache.TryGet("repo-a", out var result).Should().BeTrue();
         _ = result.Should().BeSameAs(previous);
         _ = handler.JobsCallCount.Should().Be(0);
+    }
+
+    // D29: a failure part-way through a workflow's runs (here the jobs call) must keep the whole
+    // last-known-good list, not publish whatever was collected before the failure.
+    [Fact]
+    public async Task ColdStartSweep_should_preserve_cached_signals_when_a_jobs_call_fails_mid_scan()
+    {
+        var handler = new LaneScanHandler { FailJobs = true };
+        var cache = new PerRepoCache<IReadOnlyList<JobSignal>>();
+        IReadOnlyList<JobSignal> previous =
+        [
+            new JobSignal(
+                "CI",
+                "Deploy previous",
+                SignalState.Success,
+                "https://x/previous",
+                Instant.FromUnixTimeSeconds(1)
+            ),
+        ];
+        cache.Update("repo-a", previous);
+        var timeProvider = new TrackingFakeTimeProvider();
+        var worker = NewWorker(handler, cache, timeProvider, maxRunsToScan: 30);
+
+        await RunColdStartSweepAsync(worker, timeProvider);
+
+        _ = cache.TryGet("repo-a", out var result).Should().BeTrue();
+        _ = result.Should().BeSameAs(previous);
+        _ = handler.JobsCallCount.Should().Be(1, "the first jobs call fails and ends the repo's scan");
     }
 
     [Fact]

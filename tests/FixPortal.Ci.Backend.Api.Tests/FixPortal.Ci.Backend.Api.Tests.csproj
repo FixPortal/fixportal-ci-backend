@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\FixPortal.Ci.Backend.Api\FixPortal.Ci.Backend.Api.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <None Update="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\contracts\dashboard-snapshot.v1.json"
           Link="Contracts\dashboard-snapshot.v1.json"
           CopyToOutputDirectory="PreserveNewest" />

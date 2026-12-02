@@ -407,6 +407,36 @@ public sealed class GitHubAppTokenSourceTests : IDisposable
         _ = handler.Mints.Should().Be(1, "the second caller must fail fast inside the backoff, not re-POST");
     }
 
+    // The fast-fail inside the backoff must be the same KIND as the failure that armed it: a
+    // transport blip must never be reported to /api/health as a credential failure.
+    [Fact]
+    public async Task A_transport_failure_fast_fails_as_a_transport_failure_not_a_credential_failure()
+    {
+        var clock = new FakeClock(Now);
+        var handler = new MintHandler("{}", HttpStatusCode.ServiceUnavailable);
+        var source = CreateMinting(handler, clock);
+
+        var first = await Capture(source);
+        var insideBackoff = await Capture(source);
+
+        _ = first.Should().BeOfType<HttpRequestException>();
+        _ = insideBackoff.Should().BeOfType<HttpRequestException>("503 then fast-fail is still a transport failure");
+        _ = handler.Mints.Should().Be(1);
+
+        static async Task<Exception?> Capture(GitHubAppTokenSource source)
+        {
+            try
+            {
+                _ = await source.GetTokenAsync(TestContext.Current.CancellationToken);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return ex;
+            }
+        }
+    }
+
     [Fact]
     public async Task A_transient_mint_failure_inside_the_refresh_margin_keeps_serving_the_still_valid_token()
     {

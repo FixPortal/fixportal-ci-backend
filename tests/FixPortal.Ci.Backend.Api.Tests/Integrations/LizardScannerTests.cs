@@ -213,13 +213,11 @@ public class LizardScannerTests
         }
     }
 
-    // Scrub is private and reached only from the log sites inside the
-    // untested ScanAsync (git-clone-failure and lizard-unparseable branches).
-    // Faking a cross-platform "git"/"lizard" binary via PATH just to exercise those
-    // two log call sites would be far more fragile than the thing it proves; Scrub's
-    // token-redaction behaviour is fully determined by GitHubOptions.Token and the
-    // input string, so invoke the real (unmodified) method directly via reflection —
-    // this exercises production logic, not a reimplementation of it.
+    // Scrub is reached only from the log sites inside ScanAsync (git-clone-failure and
+    // lizard-unparseable branches). ProcessRunner is static, so faking a cross-platform
+    // "git"/"lizard" binary via PATH to reach those call sites would be far more fragile than
+    // what it proves; Scrub's redaction is fully determined by GitHubOptions.Token and its
+    // input, so the real internal method is called directly.
     [Fact]
     public void Scrub_should_redact_the_configured_token_from_log_text()
     {
@@ -232,14 +230,10 @@ public class LizardScannerTests
             new FakeClock(Instant.FromUtc(2026, 1, 1, 0, 0)),
             NullLogger<LizardScanner>.Instance
         );
-        var scrub = typeof(LizardScanner).GetMethod("Scrub", BindingFlags.NonPublic | BindingFlags.Instance);
-        _ = scrub.Should().NotBeNull("LizardScanner.Scrub must still exist as the redaction call site");
-
-        var scrubbed = (string)
-            scrub.Invoke(
-                scanner,
-                [$"fatal: authentication failed using token {token}; active {installationToken}", installationToken]
-            )!;
+        var scrubbed = scanner.Scrub(
+            $"fatal: authentication failed using token {token}; active {installationToken}",
+            installationToken
+        );
 
         _ = scrubbed.Should().NotContain(token);
         _ = scrubbed.Should().NotContain(installationToken);

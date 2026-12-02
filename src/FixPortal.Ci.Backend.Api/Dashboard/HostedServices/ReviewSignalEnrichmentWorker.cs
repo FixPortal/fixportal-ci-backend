@@ -179,6 +179,12 @@ public sealed class ReviewSignalEnrichmentWorker(
         _sweepSkippedForBudget = 0;
     }
 
+    // Test seam: lets a test drive one sweep of one repository without reflection into the protected override.
+    internal Task<IReadOnlyDictionary<int, CachedReviewSignals>?> CollectInternalAsync(
+        GitHubRepoDto repo,
+        CancellationToken ct
+    ) => CollectAsync(repo, ct);
+
     protected override async Task<IReadOnlyDictionary<int, CachedReviewSignals>?> CollectAsync(
         GitHubRepoDto repo,
         CancellationToken ct
