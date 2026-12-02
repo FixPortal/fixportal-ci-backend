@@ -104,6 +104,8 @@ public sealed class GitHubAppTokenSource(
             {
                 _mintFailedUntil = clock.GetCurrentInstant() + MintFailureBackoff;
                 _mintFailureWasAuth = ex is GitHubAuthException;
+                // The mint may have outlasted the cached token, so validity is read again here.
+                stillValid = _token is { Length: > 0 } && clock.GetCurrentInstant() < _expiresAt;
                 return ServeCachedOrThrow(stillValid, ex);
             }
         }

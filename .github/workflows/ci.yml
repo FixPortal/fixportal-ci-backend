@@ -130,6 +130,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # G19: the deploy probes read the in-memory snapshot, so a dropped venv, git or chown leaves
+      # the board looking healthy while metrics and snapshot persistence fail soft. Build the image
+      # locally and run it as the non-root user it ships with BEFORE anything is pushed, so a broken
+      # image never replaces :latest. The push step below reuses these layers from the cache.
+      - name: Build image for smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: fixportal-ci-backend:smoke
+
+      - name: Smoke-test the image before publishing
+        run: >
+          docker run --rm --entrypoint sh fixportal-ci-backend:smoke -c
+          'set -e; git --version; lizard --version; touch /app/data/.write-probe; rm /app/data/.write-probe; test "$(id -u)" != 0'
+
       - name: Build and push to GHCR
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -142,16 +161,6 @@ jobs:
           tags: |
             ghcr.io/fixportal/fixportal-ci-backend:latest
             ghcr.io/fixportal/fixportal-ci-backend:sha-${{ github.sha }}
-
-      # G19: the deploy probes read the in-memory snapshot, so a dropped venv, git or chown leaves
-      # the board looking healthy while metrics and snapshot persistence fail soft. Run the image
-      # that was just published as the non-root user it ships with. This job gates `deploy`.
-      - name: Smoke-test the published image
-        env:
-          IMAGE: ghcr.io/fixportal/fixportal-ci-backend:sha-${{ github.sha }}
-        run: >
-          docker run --rm --entrypoint sh "$IMAGE" -c
-          'set -e; git --version; lizard --version; touch /app/data/.write-probe; rm /app/data/.write-probe; test "$(id -u)" != 0'
 
   deploy:
     name: Deploy (Azure Container Apps)

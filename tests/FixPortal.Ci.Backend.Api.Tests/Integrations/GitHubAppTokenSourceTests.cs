@@ -473,6 +473,24 @@ public sealed class GitHubAppTokenSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_mint_that_fails_after_the_cached_token_expired_does_not_serve_the_expired_token()
+    {
+        // Real expiry is 20:30. The refresh starts at 20:29 with the token still valid, the mint
+        // takes two minutes and then fails, so validity must be judged at failure time.
+        var clock = new FakeClock(Now);
+        var handler = new MintHandler("""{"token":"ghs_test","expires_at":"__EXPIRES_AT__"}""");
+        var source = CreateMinting(handler, clock);
+        _ = await source.GetTokenAsync(TestContext.Current.CancellationToken);
+        clock.Advance(Duration.FromMinutes(29));
+        handler.MintBodyOverride = "{}";
+        handler.OnMint = () => clock.Advance(Duration.FromMinutes(2));
+
+        var act = () => source.GetTokenAsync(TestContext.Current.CancellationToken);
+
+        _ = await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
     public async Task A_caller_cancellation_during_the_mint_propagates_and_arms_no_backoff()
     {
         var clock = new FakeClock(Now);
