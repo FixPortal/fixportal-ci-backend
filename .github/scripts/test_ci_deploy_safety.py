@@ -39,7 +39,9 @@ class DeployHardeningTests(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, step)
         # The Failed branch must itself fail the job; an `exit 1` elsewhere in the step does not count.
-        self.assertRegex(step, r'if \[ "\$running" = "Failed" \]; then\r?\n[^\n]*\n\s*exit 1\r?\n')
+        branch = re.search(r'if \[ "\$running" = "Failed" \]; then\r?\n(?P<body>.*?)\r?\n\s*(?:else|elif|fi)\b', step, re.S)
+        self.assertIsNotNone(branch, "the Failed branch must exist")
+        self.assertRegex(branch.group("body"), r"(?m)^\s*exit 1\s*$")
 
 
 class GateCoverageModeTests(unittest.TestCase):

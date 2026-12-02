@@ -430,7 +430,7 @@ public sealed class GitHubAppTokenSourceTests : IDisposable
                 _ = await source.GetTokenAsync(TestContext.Current.CancellationToken);
                 return null;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is HttpRequestException or GitHubAuthException)
             {
                 return ex;
             }

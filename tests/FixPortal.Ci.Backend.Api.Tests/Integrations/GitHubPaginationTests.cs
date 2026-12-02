@@ -154,7 +154,8 @@ public class GitHubPaginationTests
     {
         var numbers = Enumerable.Range(1, GitHubOrgClient.ExactPrBatchSize * 2 + 5).ToList();
         var handler = new AliasEchoHandler();
-        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") };
+        using var http = new HttpClient(handler);
+        http.BaseAddress = new Uri("https://api.github.com/");
         var client = new GitHubOrgClient(
             http,
             Options.Create(new GitHubOptions { Owner = "FixPortal", Token = "test-token" }),
@@ -169,7 +170,7 @@ public class GitHubPaginationTests
         );
 
         _ = states.Should().NotBeNull();
-        _ = states!.Keys.Should().BeEquivalentTo(numbers);
+        _ = states.Keys.Should().BeEquivalentTo(numbers);
         _ = states[numbers[^1]].HeadSha.Should().Be($"sha-{numbers[^1]}");
         _ = handler.Queries.Should().Be(3);
     }
