@@ -183,7 +183,7 @@ public sealed class LizardScanner(
         return null;
     }
 
-    private string Scrub(string text, string? activeToken = null)
+    internal string Scrub(string text, string? activeToken = null)
     {
         var result = text;
         if (!string.IsNullOrEmpty(_gitHub.Token))

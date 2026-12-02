@@ -1,13 +1,12 @@
 using AwesomeAssertions;
+using FixPortal.Ci.Backend.Api.Tests.Configuration;
 using Xunit;
 
 namespace FixPortal.Ci.Backend.Api.Tests.Infrastructure;
 
 public class ContainerBuildConfigurationTests
 {
-    private static readonly string RepositoryRoot = Path.GetFullPath(
-        Path.Combine(AppContext.BaseDirectory, "../../../../..")
-    );
+    private static readonly string RepositoryRoot = BicepEnvironmentBindingTests.RepoRoot();
 
     [Fact]
     public void Public_build_does_not_require_private_package_credentials()

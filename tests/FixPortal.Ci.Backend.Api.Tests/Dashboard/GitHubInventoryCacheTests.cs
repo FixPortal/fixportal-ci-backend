@@ -137,6 +137,28 @@ public sealed class GitHubInventoryCacheTests : IDisposable
         _ = first.Should().ContainSingle(r => r.Name == "a");
     }
 
+    // D21: the fetch is bound to the first caller's token. If that caller is cancelled mid-fetch, a
+    // caller already queued behind it on the gate must fetch with its own token, not inherit the
+    // cancellation.
+    [Fact]
+    public async Task A_cancelled_first_fetcher_does_not_fail_a_caller_queued_behind_it()
+    {
+        var (cache, handler, _) = Build(blockRepoFetch: true);
+        using var firstCancel = new CancellationTokenSource();
+        var first = cache.GetRepositoriesAsync(firstCancel.Token);
+        await handler.RepoFetchStarted.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var queued = cache.GetRepositoriesAsync(TestContext.Current.CancellationToken);
+
+        await firstCancel.CancelAsync();
+        var act = () => first;
+        _ = await act.Should().ThrowAsync<OperationCanceledException>();
+        handler.AllowRepoFetch();
+        var repositories = await queued.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        _ = repositories.Should().ContainSingle(r => r.Name == "a");
+        _ = handler.RepoCalls.Should().Be(2);
+    }
+
     [Fact]
     public async Task GetRepositories_refetches_after_the_ttl_expires()
     {

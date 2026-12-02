@@ -35,9 +35,11 @@ class DeployHardeningTests(unittest.TestCase):
         self.assertLess(DEPLOY.index("- name: Restart active revision"), verify)
         self.assertLess(verify, DEPLOY.index("- name: CI IDE snapshot probe"))
         step = DEPLOY[verify : DEPLOY.index("- name: CI IDE snapshot probe")]
-        for needle in ("latestReadyRevisionName", "trafficWeight", '*":$SHA"', "Failed", "exit 1"):
+        for needle in ("latestReadyRevisionName", "trafficWeight", '*":$SHA"'):
             with self.subTest(needle=needle):
                 self.assertIn(needle, step)
+        # The Failed branch must itself fail the job; an `exit 1` elsewhere in the step does not count.
+        self.assertRegex(step, r'if \[ "\$running" = "Failed" \]; then\r?\n[^\n]*\n\s*exit 1\r?\n')
 
 
 class GateCoverageModeTests(unittest.TestCase):

@@ -153,7 +153,7 @@ public sealed class IdeDiagnosisEndpointTests(WebApplicationFactory<Program> fac
         using var response = await client.SendAsync(Request(Route), TestContext.Current.CancellationToken);
         var actual = await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken);
         var expected = await File.ReadAllBytesAsync(
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../Fixtures/ci-ide-diagnosis-v1.json")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Fixtures/ci-ide-diagnosis-v1.json")),
             TestContext.Current.CancellationToken
         );
 
@@ -170,7 +170,7 @@ public sealed class IdeDiagnosisEndpointTests(WebApplicationFactory<Program> fac
         using var response = await client.SendAsync(Request(Route), TestContext.Current.CancellationToken);
         var actual = await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken);
         var expected = await File.ReadAllBytesAsync(
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../Fixtures/ci-ide-diagnosis-v1.json")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Fixtures/ci-ide-diagnosis-v1.json")),
             TestContext.Current.CancellationToken
         );
 
@@ -224,7 +224,7 @@ public sealed class IdeDiagnosisEndpointTests(WebApplicationFactory<Program> fac
         using var response = await client.SendAsync(Request(Route), TestContext.Current.CancellationToken);
         var actual = await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken);
         var expected = await File.ReadAllBytesAsync(
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../Fixtures/ci-ide-diagnosis-v1.json")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Fixtures/ci-ide-diagnosis-v1.json")),
             TestContext.Current.CancellationToken
         );
 

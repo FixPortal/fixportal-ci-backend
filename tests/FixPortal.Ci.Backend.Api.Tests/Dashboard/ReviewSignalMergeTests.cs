@@ -587,15 +587,7 @@ public partial class ReviewSignalEnrichmentWorkerCollectTests
             NullLogger<ReviewSignalEnrichmentWorker>.Instance
         );
         var repo = new GitHubRepoDto(RepoName, $"https://github.com/FixPortal/{RepoName}", false, false, "main");
-        var collect = typeof(ReviewSignalEnrichmentWorker).GetMethod(
-            "CollectAsync",
-            BindingFlags.Instance | BindingFlags.NonPublic
-        );
-        _ = collect.Should().NotBeNull();
-
-        var first =
-            (Task<IReadOnlyDictionary<int, CachedReviewSignals>?>)
-                collect.Invoke(worker, [repo, TestContext.Current.CancellationToken])!;
+        var first = worker.CollectInternalAsync(repo, TestContext.Current.CancellationToken);
         cache.Update(RepoName, (await first)!);
         _ = handler.AlertQueries.Should().HaveCount(2, "the cold sweep recomputes both pull requests");
 
@@ -606,9 +598,7 @@ public partial class ReviewSignalEnrichmentWorkerCollectTests
             "\"updated_at\":\"2026-01-03T00:00:00Z\",\"head\":{\"sha\":\"sha\"}}]",
             StringComparison.Ordinal
         );
-        var second =
-            (Task<IReadOnlyDictionary<int, CachedReviewSignals>?>)
-                collect.Invoke(worker, [repo, TestContext.Current.CancellationToken])!;
+        var second = worker.CollectInternalAsync(repo, TestContext.Current.CancellationToken);
         _ = (await second).Should().ContainKey(182);
 
         _ = handler
@@ -644,15 +634,7 @@ public partial class ReviewSignalEnrichmentWorkerCollectTests
             NullLogger<ReviewSignalEnrichmentWorker>.Instance
         );
         var repo = new GitHubRepoDto(RepoName, $"https://github.com/FixPortal/{RepoName}", false, false, "main");
-        var collect = typeof(ReviewSignalEnrichmentWorker).GetMethod(
-            "CollectAsync",
-            BindingFlags.Instance | BindingFlags.NonPublic
-        );
-        collect.Should().NotBeNull();
-
-        var first =
-            (Task<IReadOnlyDictionary<int, CachedReviewSignals>?>)
-                collect.Invoke(worker, [repo, TestContext.Current.CancellationToken])!;
+        var first = worker.CollectInternalAsync(repo, TestContext.Current.CancellationToken);
         var firstResult = await first;
         _ = firstResult.Should().ContainKey(181);
         cache.Update(RepoName, firstResult);
@@ -660,16 +642,12 @@ public partial class ReviewSignalEnrichmentWorkerCollectTests
 
         handler.PullsJson = OpenPullsJson.Replace("2026-01-02", "2026-01-03", StringComparison.Ordinal);
         handler.AlertsStatus = HttpStatusCode.InternalServerError;
-        var failed =
-            (Task<IReadOnlyDictionary<int, CachedReviewSignals>?>)
-                collect.Invoke(worker, [repo, TestContext.Current.CancellationToken])!;
+        var failed = worker.CollectInternalAsync(repo, TestContext.Current.CancellationToken);
         _ = (await failed).Should().BeNull();
         _ = handler.GraphQlCalls.Should().Be(2);
 
         handler.AlertsStatus = HttpStatusCode.OK;
-        var retry =
-            (Task<IReadOnlyDictionary<int, CachedReviewSignals>?>)
-                collect.Invoke(worker, [repo, TestContext.Current.CancellationToken])!;
+        var retry = worker.CollectInternalAsync(repo, TestContext.Current.CancellationToken);
         var result = await retry;
 
         _ = handler.GraphQlCalls.Should().Be(3, "a failed scan-alert fetch must leave the changed PR watermark dirty");
@@ -748,14 +726,8 @@ public partial class ReviewSignalEnrichmentWorkerCollectTests
             NullLogger<ReviewSignalEnrichmentWorker>.Instance
         );
         var repo = new GitHubRepoDto(RepoName, $"https://github.com/FixPortal/{RepoName}", false, false, "main");
-        var collect = typeof(ReviewSignalEnrichmentWorker).GetMethod(
-            "CollectAsync",
-            BindingFlags.Instance | BindingFlags.NonPublic
-        )!;
-
         // Sweep 1 at 00:00 sees the old head.
-        var first = await (Task<IReadOnlyDictionary<int, CachedReviewSignals>?>)
-            collect.Invoke(worker, [repo, TestContext.Current.CancellationToken])!;
+        var first = await worker.CollectInternalAsync(repo, TestContext.Current.CancellationToken);
         cache.Update(RepoName, first!);
 
         // The push and the comment happen between sweeps; sweep 2 observes the new head at 00:02:30.
@@ -764,8 +736,7 @@ public partial class ReviewSignalEnrichmentWorkerCollectTests
             .Replace("\"sha\":\"sha\"", "\"sha\":\"sha2\"", StringComparison.Ordinal);
         handler.GraphQlBody = newHeadFacts;
         workerClock.Advance(Duration.FromSeconds(150));
-        var second = await (Task<IReadOnlyDictionary<int, CachedReviewSignals>?>)
-            collect.Invoke(worker, [repo, TestContext.Current.CancellationToken])!;
+        var second = await worker.CollectInternalAsync(repo, TestContext.Current.CancellationToken);
 
         _ = second![181].HeadSha.Should().Be("sha2");
         _ = second[181].Signals.Single(s => s.Name == "Gitar").State.Should().Be(expected);
@@ -1282,6 +1253,89 @@ public partial class ReviewSignalEnrichmentWorkerCollectTests
         _ = handler
             .GraphQlCalls.Should()
             .BeGreaterThanOrEqualTo(2, "a refused pull request must stay dirty and be queried again, not certified");
+
+        await worker.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    // D7: transitions the watermark cannot see are caught by a watermark-independent refetch: a
+    // non-terminal (Pending) pill after RefreshInterval (10 minutes), a terminal (Clean) pill only
+    // at the hourly reconcile. The cache clock stays fixed so a TTL expiry cannot masquerade as the
+    // refetch; only the worker clock, which feeds the observation times, moves.
+    [Theory]
+    [InlineData(false, 5, 1)]
+    [InlineData(false, 11, 2)]
+    [InlineData(true, 11, 1)]
+    [InlineData(true, 61, 2)]
+    public async Task Unchanged_pull_requests_are_refetched_on_the_priority_interval_for_their_pill_state(
+        bool clean,
+        int advanceMinutes,
+        int expectedGraphQlCalls
+    )
+    {
+        var comments = clean ? """{"author":{"login":"gitar-bot"},"createdAt":"2026-01-01T00:05:00Z"}""" : "";
+        var factsJson = """
+            {"data":{"repository":{
+              "pr181":{"number":181,"author":{"login":"chris"},
+               "labels":{"nodes":[]},"reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},
+               "comments":{"nodes":[__COMMENTS__]},
+               "commits":{"nodes":[{"commit":{"oid":"sha","committedDate":"2026-01-01T00:00:00Z","statusCheckRollup":{"contexts":{"nodes":[]}}}}]}}
+            }}}
+            """.Replace("__COMMENTS__", comments, StringComparison.Ordinal);
+        var handler = new RoutingHandler(factsJson, HttpStatusCode.OK, "[]");
+        var timeProvider = new TrackingFakeTimeProvider();
+        using var http = new HttpClient(handler);
+        http.BaseAddress = new Uri("https://api.github.com/");
+        var dashboardOptions = Options.Create(new DashboardOptions { SnapshotPath = "x", RefreshSeconds = 20 });
+        var gitHubOptions = Options.Create(new GitHubOptions { Owner = "FixPortal", Token = "t" });
+        var client = new GitHubOrgClient(http, gitHubOptions, dashboardOptions, new GitHubETagStore());
+        var fixedClock = new FakeClock(Instant.FromUtc(2026, 1, 1, 0, 0));
+        var workerClock = new FakeClock(Instant.FromUtc(2026, 1, 1, 0, 0));
+        var worker = new ReviewSignalEnrichmentWorker(
+            client,
+            new GitHubInventoryCache(client, fixedClock, dashboardOptions),
+            new PerRepoCache<IReadOnlyDictionary<int, CachedReviewSignals>>(fixedClock, Duration.FromSeconds(180)),
+            Options.Create(
+                new ReviewSignalsOptions
+                {
+                    Reviewers =
+                    [
+                        new ReviewerOptions
+                        {
+                            Name = "Gitar",
+                            BotLogin = "gitar-bot",
+                            CommentsCountAsParticipation = true,
+                        },
+                    ],
+                    RefreshSeconds = 60,
+                }
+            ),
+            gitHubOptions,
+            timeProvider,
+            workerClock,
+            NullLogger<ReviewSignalEnrichmentWorker>.Instance
+        );
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await timeProvider.InitialDelayScheduled.Task.WaitAsync(
+            TimeSpan.FromSeconds(30),
+            TestContext.Current.CancellationToken
+        );
+        timeProvider.Advance(TimeSpan.FromSeconds(15));
+        await timeProvider.SteadyStateTimerScheduled.Task.WaitAsync(
+            TimeSpan.FromSeconds(30),
+            TestContext.Current.CancellationToken
+        );
+        _ = handler.GraphQlCalls.Should().Be(1);
+
+        // Sweep 2 runs over an unchanged repository after the worker clock has moved; the third
+        // listing can only arrive once sweep 2 has finished.
+        workerClock.Advance(Duration.FromMinutes(advanceMinutes));
+        timeProvider.Advance(TimeSpan.FromSeconds(60));
+        await handler.PullsRequestNumber(2).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        timeProvider.Advance(TimeSpan.FromSeconds(60));
+        await handler.PullsRequestNumber(3).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        _ = handler.GraphQlCalls.Should().Be(expectedGraphQlCalls);
 
         await worker.StopAsync(TestContext.Current.CancellationToken);
     }

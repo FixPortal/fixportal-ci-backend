@@ -534,7 +534,7 @@ public sealed class IdeSnapshotEndpointTests(CiWebApplicationFactory factory)
         using var response = await client.SendAsync(Request(), TestContext.Current.CancellationToken);
         var actual = await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken);
         var expected = await File.ReadAllBytesAsync(
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../Fixtures/ci-ide-snapshot-v1.json")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Fixtures/ci-ide-snapshot-v1.json")),
             TestContext.Current.CancellationToken
         );
         using var json = JsonDocument.Parse(actual);
