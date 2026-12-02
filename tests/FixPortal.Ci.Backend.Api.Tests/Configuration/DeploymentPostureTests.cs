@@ -125,7 +125,10 @@ public class DeploymentPostureTests
     {
         var lines = Read("Dockerfile").Split('\n').Select(l => l.TrimEnd('\r')).ToList();
 
-        lines.Should().Contain("USER $APP_UID", "the runtime stage must drop root with a line of its own");
+        lines
+            .Last(l => l.StartsWith("USER ", StringComparison.Ordinal))
+            .Should()
+            .Be("USER $APP_UID", "the final USER instruction must select the non-root user");
         lines
             .Should()
             .Contain(
