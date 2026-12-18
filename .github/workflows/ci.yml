@@ -231,8 +231,8 @@ jobs:
           # and the dashboard keeps using the PAT, so this deploys safely either way.
           DASHBOARD_GH_APP_ID: ${{ vars.DASHBOARD_GH_APP_ID }}
           DASHBOARD_GH_APP_PRIVATE_KEY: ${{ secrets.DASHBOARD_GH_APP_PRIVATE_KEY }}
-          # All optional. With no key, and without both ENTRA_* values, the admin routes refuse
-          # every caller, so this deploys safely with any of them unset.
+          # All optional, but the script below fails when only one of the two ENTRA_* values is set.
+          # With neither the key nor sign-in, the admin routes refuse every caller.
           CI_ADMIN_KEY: ${{ secrets.CI_ADMIN_KEY }}
           ENTRA_TENANT_ID: ${{ vars.ENTRA_TENANT_ID }}
           ENTRA_CLIENT_ID: ${{ vars.ENTRA_CLIENT_ID }}
@@ -263,6 +263,16 @@ jobs:
 
           if [ -n "$CUSTOM_DOMAIN_CERT_ID" ] && [ -z "$CUSTOM_DOMAIN_NAME" ]; then
             echo "CUSTOM_DOMAIN_NAME must be set when CUSTOM_DOMAIN_CERT_ID is set." >&2
+            exit 1
+          fi
+
+          if [ -n "$ENTRA_TENANT_ID" ] && [ -z "$ENTRA_CLIENT_ID" ]; then
+            echo "ENTRA_CLIENT_ID must be set when ENTRA_TENANT_ID is set." >&2
+            exit 1
+          fi
+
+          if [ -n "$ENTRA_CLIENT_ID" ] && [ -z "$ENTRA_TENANT_ID" ]; then
+            echo "ENTRA_TENANT_ID must be set when ENTRA_CLIENT_ID is set." >&2
             exit 1
           fi
 
