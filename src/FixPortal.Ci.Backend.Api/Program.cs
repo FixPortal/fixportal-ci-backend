@@ -8,6 +8,8 @@ using FixPortal.Ci.Backend.Api.Dashboard.Services;
 using FixPortal.Ci.Backend.Api.Ide;
 using FixPortal.Ci.Backend.Api.Integrations.GitHub;
 using FixPortal.Ci.Backend.Api.Integrations.Lizard;
+using FixPortal.Ci.Backend.Api.Security;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
 using NodaTime;
 using NodaTime.Serialization.SystemTextJson;
@@ -124,6 +126,32 @@ builder
         "IdeIntegration:ApiKey, when set, must be unpadded, resolved, at least 32 characters, and distinct from Admin:AdminKey."
     )
     .ValidateOnStart();
+
+builder
+    .Services.AddOptions<EntraOptions>()
+    .Bind(builder.Configuration.GetSection("Entra"))
+    .Validate(o => o.IsCompleteOrUnset(), "Entra:TenantId and Entra:ClientId must both be set, or neither.")
+    .Validate(
+        o => o.HasValidIds(),
+        "Entra:TenantId and Entra:ClientId must each be a GUID in lower case, with hyphens and no padding."
+    )
+    .ValidateOnStart();
+
+// Authentication only identifies the caller. Each admin endpoint makes its own decision, so a bad
+// token on a public route is ignored rather than refused.
+var entra = builder.Configuration.GetSection("Entra").Get<EntraOptions>() ?? new EntraOptions();
+if (entra.IsConfigured)
+{
+    _ = builder
+        .Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+        .AddJwtBearer(options =>
+        {
+            options.Authority = $"https://login.microsoftonline.com/{entra.TenantId}/v2.0";
+            options.Audience = entra.ClientId;
+            options.MapInboundClaims = false;
+            options.TokenValidationParameters.RoleClaimType = "roles";
+        });
+}
 
 // RefreshSeconds reaches PeriodicTimer on the enrichment worker, and zero throws
 // there — after cold start, on a background service whose default failure
@@ -327,6 +355,11 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors("FixPortalSpa");
+
+if (entra.IsConfigured)
+{
+    _ = app.UseAuthentication();
+}
 
 app.MapDashboardEndpoints();
 app.MapIdeEndpoints();

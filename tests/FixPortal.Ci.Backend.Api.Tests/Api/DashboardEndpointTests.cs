@@ -98,7 +98,7 @@ public class DashboardEndpointTests(WebApplicationFactory<Program> factory)
             })
             .CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = allowAutoRedirect });
 
-    private sealed class MergeHandler(HttpStatusCode statusCode, string body, Action? beforeResponse = null)
+    internal sealed class MergeHandler(HttpStatusCode statusCode, string body, Action? beforeResponse = null)
         : HttpMessageHandler
     {
         public int RequestCount { get; private set; }
@@ -735,9 +735,9 @@ public class DashboardEndpointTests(WebApplicationFactory<Program> factory)
     // repos and the only shared-secret gate in the API. These four cases pin the
     // fail-closed contract: no header, a wrong key, and an unconfigured key must
     // all 401; only the correct key gets the full (private-inclusive) snapshot.
-    private const string AdminKey = "a-valid-admin-key-1234";
+    internal const string AdminKey = "a-valid-admin-key-1234";
 
-    private static DashboardSnapshot SnapshotWithPrivateRepo() =>
+    internal static DashboardSnapshot SnapshotWithPrivateRepo() =>
         new(
             Instant.FromUtc(2026, 6, 1, 0, 0),
             "FixPortal",
@@ -788,7 +788,7 @@ public class DashboardEndpointTests(WebApplicationFactory<Program> factory)
         _ = cacheControl.Should().NotBeNull();
         _ = cacheControl.Private.Should().BeTrue();
         _ = cacheControl.NoStore.Should().BeTrue();
-        _ = response.Headers.Vary.Should().ContainSingle().Which.Should().Be("X-Admin-Key");
+        _ = response.Headers.Vary.Should().BeEquivalentTo("X-Admin-Key", "Authorization");
     }
 
     [Fact]
@@ -1566,7 +1566,7 @@ public class DashboardEndpointTests(WebApplicationFactory<Program> factory)
         _ = string.Join(',', response.Headers.GetValues("Access-Control-Allow-Methods")).Should().NotContain("POST");
     }
 
-    private static HttpRequestMessage CreateMergeRequest(string repo, int pullNumber, string? adminKey = AdminKey)
+    internal static HttpRequestMessage CreateMergeRequest(string repo, int pullNumber, string? adminKey = AdminKey)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/dashboard/merge")
         {
