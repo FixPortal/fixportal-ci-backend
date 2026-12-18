@@ -10,7 +10,7 @@ Set any key as an environment variable by replacing `:` with `__` (`GitHub:Owner
 list nest the same way (`ReviewSignals__Reviewers__0__Name`).
 
 `docker-compose.yml` forwards only the keys it names (`GitHub__Token`, `GitHub__Owner`,
-`Cors__AllowedOrigins__0`, `Dashboard__SnapshotPath`) and has no `env_file`, so a key set only in
+`Entra__TenantId`, `Entra__ClientId`, `Cors__AllowedOrigins__0`, `Dashboard__SnapshotPath`) and has no `env_file`, so a key set only in
 `.env` reaches the container only if the compose file references it. See `.env.example`.
 
 ## GitHub access
@@ -57,7 +57,41 @@ list nest the same way (`ReviewSignals__Reviewers__0__Name`).
 
 | Key | Default | Notes |
 |---|---|---|
-| `Admin:AdminKey` | empty | Empty fails closed: the admin and merge endpoints refuse every caller. When set it must be at least 16 characters. Clients send it as `X-Admin-Key`. |
+| `Admin:AdminKey` | empty | Optional shared key for the admin and merge endpoints. Empty means no key is accepted. When set it must be at least 16 characters. Clients send it as `X-Admin-Key`. |
 | `Admin:ExposePrivateToGuests` | `false` | Security-sensitive. When `true`, the unauthenticated `/api/dashboard/snapshot` returns private repositories too. Leave it unset on any internet-reachable deployment. |
+| `Entra:TenantId` | empty | Microsoft Entra directory whose users may sign in. See [Microsoft sign-in](#microsoft-sign-in). |
+| `Entra:ClientId` | empty | Application (client) ID of the board's app registration. |
 | `IdeIntegration:ApiKey` | empty | Empty makes the IDE endpoints return 401. Key rules are in `operator-handoff.md`. |
 | `Cors:AllowedOrigins` | none | An empty list blocks all cross-origin calls. |
+
+With neither `Admin:AdminKey` nor both `Entra` values set, the admin and merge endpoints refuse every
+caller.
+
+### Microsoft sign-in
+
+Optional, and off by default. When it is on, the board offers a sign-in, and a person who holds the
+`CiAdmin` role sees private repositories and can merge. Set both values, or neither:
+
+```
+Entra__TenantId=00000000-0000-0000-0000-000000000000
+Entra__ClientId=00000000-0000-0000-0000-000000000000
+```
+
+Each must be a GUID in lower case with hyphens. Startup fails if only one is set or either is
+malformed. Under Compose, set `ENTRA_TENANT_ID` and `ENTRA_CLIENT_ID` in `.env` instead.
+
+They come from an app registration in Microsoft Entra ID with these settings:
+
+| Setting | Value |
+|---|---|
+| Supported account types | This organizational directory only |
+| Platform | Single-page application, with the redirect URI `https://<your board host>/auth` |
+| Application ID URI | `api://<client id>` |
+| Scope | `access_as_user` |
+| Access token version | `2` (`requestedAccessTokenVersion` in the manifest). Version 1 tokens are refused. |
+| App role | Value `CiAdmin`, allowed for users and groups, assigned to each person who may merge |
+
+The backend holds no secret for this. It checks each token's signature, issuer, audience, lifetime
+and role against the directory's published keys, so it needs outbound HTTPS to
+`login.microsoftonline.com`. While that host cannot be reached for the keys, tokens are refused, and
+the public board and the admin key keep working.

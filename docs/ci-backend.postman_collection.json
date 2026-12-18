@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "CI Backend API",
-    "description": "API endpoints for the FixPortal CI Dashboard Backend service.\n\nSetup:\n1. Set `baseUrl` to `http://localhost:5000/api` (local) or your deployed production backend URL.\n2. Set `adminKey` to the value of `Admin:AdminKey` configuration.\n3. The public snapshot is unauthenticated; the admin snapshot requires the `X-Admin-Key` header.",
+    "description": "API endpoints for the FixPortal CI Dashboard Backend service.\n\nSetup:\n1. Set `baseUrl` to `http://localhost:5000/api` (local) or your deployed production backend URL.\n2. Set `adminKey` to the value of `Admin:AdminKey` configuration.\n3. The public snapshot is unauthenticated; the admin snapshot requires the `X-Admin-Key` header, or a Microsoft access token with the `CiAdmin` role as `Authorization: Bearer`.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -51,7 +51,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["dashboard", "snapshot", "admin"]
             },
-            "description": "Get the full dashboard snapshot including private repositories. Protected by a shared key passed as X-Admin-Key."
+            "description": "Get the full dashboard snapshot including private repositories. Requires the shared key as X-Admin-Key, or a Microsoft access token with the CiAdmin role as a bearer token."
           }
         }
       ]

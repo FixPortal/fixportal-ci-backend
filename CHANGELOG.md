@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The container image carries the published board and serves it on every path outside
+  `/api`. The canonical address is `/board`.
+- Optional Microsoft sign-in for the private snapshot and the merge endpoint. Set
+  `Entra:TenantId` and `Entra:ClientId`, and assign the `CiAdmin` app role. Off by default.
+  `GET /api/dashboard/auth` tells the board which directory and client to use.
+  `docker-compose.yml` reads them from `ENTRA_TENANT_ID` and `ENTRA_CLIENT_ID`.
 - Configurable case-insensitive repository-name and GitHub-topic filters for
   dashboard sweeps. Name and topic include lists intersect, exclusions win, and
   empty lists preserve the default org-wide behaviour.
@@ -25,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Paths outside `/api` no longer redirect to `https://www.fixportal.org/ci`.
+- `CI_ADMIN_KEY` is optional in the Azure deployment. Without it the `admin-key` secret is not
+  created and no shared key is accepted.
+- The private snapshot and merge responses vary on `Authorization` as well as `X-Admin-Key`.
 - Hardened the public-build regression guard to reject any NuGet
   `packageSourceCredentials` block, regardless of feed host or credential name.
 - The review-policy guard now parses workflows structurally instead of matching

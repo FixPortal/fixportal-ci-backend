@@ -17,9 +17,10 @@ snapshot of build / deploy / package / PR / code-metrics signals over
 `GET /api/dashboard/snapshot`. That anonymous endpoint is the public projection;
 the private admin and IDE contracts are separately authenticated. A single deployable ASP.NET Core **minimal API**
 on .NET 10, **no database** — all state is an in-memory snapshot with a
-last-known-good file backstop. The board UI is a separate concern: any client
-can fetch this API cross-origin — the open-source `@fix-portal/ci-frontend`
-board is one such UI.
+last-known-good file backstop. The board UI is a separate project, the open-source
+`@fix-portal/ci-frontend`. The container image carries a published copy of it and
+serves it from the same origin as the API. Any other client can still fetch the
+public snapshot cross-origin.
 
 ## The spine (data flow)
 
@@ -51,9 +52,10 @@ GitHub API  (App installation token or fine-grained PAT)
   Dashboard/Endpoints/DashboardEndpoints ... public/private snapshots, admin rebase merge, health
         │   POST /api/dashboard/merge → allow-listed GitHub rebase merge
   Ide/IdeEndpoints ........................ authenticated IDE v1 snapshot + diagnosis
-        │   non-API routes → 301 redirect to www.fixportal.org/ci
+  Hosting/BoardUi ......................... the board's files, for every non-API path
         ▼
-  board UI (any snapshot consumer) ......... fetches this API cross-origin (CORS)
+  board UI ................................. same origin as the API
+  other snapshot consumers ................. fetch the public snapshot cross-origin (CORS)
 ```
 
 Persistence runs alongside the in-memory state:
@@ -77,10 +79,15 @@ data immediately instead of blanking.
   The in-memory snapshot holds everything; the public projection strips private
   repos before the anonymous endpoint serves it. Get this projection wrong and
   private repo names leak. It is the security-critical method in the service.
-- **The merge endpoint is the sole mutation boundary.** It requires the shared
-  admin key, accepts only repositories in the current full snapshot, and always
+- **The merge endpoint is the sole mutation boundary.** It requires an admin
+  credential, accepts only repositories in the current full snapshot, and always
   requests a rebase merge through `GitHubOrgClient`. The GitHub credential's only
   write grant is `Contents`.
+- **One check decides who is an admin.** `DashboardEndpoints.IsAdmin` guards both the
+  private snapshot and the merge. It accepts the shared key, or a Microsoft token whose
+  user holds the `CiAdmin` role. Both are optional, and with neither configured it
+  refuses everyone. Authentication only identifies the caller, so a bad token on a
+  public route is ignored.
 - **Review and merge facts are intentionally separate.** `ReviewSignalEnrichmentWorker`
   is enabled only with a reviewer roster and incrementally refreshes changed PRs;
   `MergeStateEnrichmentWorker`, enabled by default, refreshes GitHub's merge
@@ -107,8 +114,8 @@ data immediately instead of blanking.
   logic is the most heavily tested unit in the codebase — keep it pure.
 - **Cross-repo contract:** the `DashboardSnapshot` shape this API emits is the
   same contract any client (e.g. `@fix-portal/ci-frontend`) consumes. The API and
-  its UI are coupled only through this JSON shape and CORS — there is no shared
-  package. Treat `DashboardModels.cs` as a published interface.
+  its UI are coupled through this JSON shape and the board image the `Dockerfile`
+  pins by digest. There is no shared package. Treat `DashboardModels.cs` as a published interface.
 - **Lizard metrics shell out**: `LizardScanner` runs the external `lizard` tool
   via `ProcessRunner` against shallow clones — the one place the service spawns a
   subprocess and touches the filesystem (`MetricsWorkDirectory`). Slow cadence
@@ -120,11 +127,11 @@ data immediately instead of blanking.
 
 ## Layers (from the understand-anything graph)
 
-1. **API Layer** — `Program.cs` (composition root: DI wiring, CORS, non-API redirect) + `DashboardEndpoints` + `IdeEndpoints`
+1. **API Layer** — `Program.cs` (composition root: DI wiring, CORS, authentication) + `DashboardEndpoints` + `IdeEndpoints` + `BoardUi`
 2. **Background Workers** — `RepoEnrichmentWorker` base + dashboard, metrics, merged-PR, job-lane, review-signal and merge-state workers + `SnapshotRestoreService`
 3. **Domain Services** — `DashboardRefreshService`, `DashboardSnapshotState`, `FileDashboardSnapshotStore`/`IDashboardSnapshotStore`, `GitHubInventoryCache`, `PerRepoCache`, `DashboardModels`
 4. **External Integrations** — `GitHubOrgClient` + `GitHubETagStore` (GitHub); `LizardScanner` + `ProcessRunner` (Lizard)
-5. **Configuration** — strongly-typed Options (`GitHubOptions`, `GitHubAppOptions`, `DashboardOptions`, `JobLaneOptions`, `ReviewSignalsOptions`, `MergeStateOptions`, `AdminOptions`, `IdeIntegrationOptions`) + appsettings + csproj/sln/build props
+5. **Configuration** — strongly-typed Options (`GitHubOptions`, `GitHubAppOptions`, `DashboardOptions`, `JobLaneOptions`, `ReviewSignalsOptions`, `MergeStateOptions`, `AdminOptions`, `EntraOptions`, `IdeIntegrationOptions`) + appsettings + csproj/sln/build props
 6. **Infrastructure & CI/CD** — `Dockerfile`, `docker-compose.yml`, `deploy/bicep/main.bicep`, `ci.yml`, `mutation.yml`, `dependabot.yml`, bootstrap/summarize scripts
 7. **Documentation** — `README.md`, `operator-handoff.md`, this architecture overview
 
