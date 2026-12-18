@@ -28,7 +28,7 @@ Give it a `GitHub:Owner` and a token, and by default it surfaces — for
   [Lizard](https://github.com/terryyin/lizard), refreshed on a slow cadence.
 - **A "No CI" treatment** for repos with no workflows, plus a hide toggle.
 
-Polling remains read-only. The sole mutation is the admin-key-protected
+Polling remains read-only. The sole mutation is the admin-only
 `POST /api/dashboard/merge`, which performs a rebase merge for a repository in
 the current dashboard snapshot. The token never reaches the browser, and the
 board keeps the last-known-good snapshot if a refresh fails rather than blanking.
@@ -37,19 +37,17 @@ board keeps the last-known-good snapshot if a refresh fails rather than blanking
 
 A single deployable ASP.NET Core API. Background hosted services enrich an
 in-memory snapshot on independent cadences; the HTTP endpoint just hands out the
-latest snapshot. Non-API routes 301-redirect to the canonical board at
-`www.fixportal.org/ci` (`Program.cs:342`), where the board UI (any snapshot consumer,
-e.g. the open-source `@fix-portal/ci-frontend`) fetches this API cross-origin.
+latest snapshot.
 
-Observed 2026-10-27 against the production host: `curl -I https://ci.fixportal.org/`
-answered `HTTP/1.1 301 Moved Permanently` with `server: Kestrel` and
-`location: https://www.fixportal.org/ci`, and
-`GET https://ci.fixportal.org/api/dashboard/snapshot` answered `200`. So
-`ci.fixportal.org` is the **API host**, not a board: its root redirects and only
-`/api/*` is served from it.
+The container image also carries the open-source board,
+[`@fix-portal/ci-frontend`](https://github.com/FixPortal/fixportal-ci-frontend), and serves
+it on every path outside `/api` (`Hosting/BoardUi.cs`). The board and the API then share one
+origin, and the canonical board address is `/board`. An unknown `/api` path or a missing
+asset is a `404`, never the board's page. Any other client can still read the public
+snapshot cross-origin.
 
 The deployment runs a **single replica** (`minReplicas: 1`, `maxReplicas: 1`,
-`deploy/bicep/main.bicep:288-291`): the snapshot and merge gates live in process memory, so
+`deploy/bicep/main.bicep`): the snapshot and merge gates live in process memory, so
 this service does not scale out.
 
 ```mermaid
@@ -116,9 +114,12 @@ Both steps are required — the backend fails fast on startup if `GITHUB_TOKEN` 
 GitHub__Owner).` Compose auto-loads `.env` from the project directory; exported
 environment variables work equally well.
 
-**The shipped `docker-compose.yml` is PAT-only.** Its `backend` service forwards
-just `GitHub__Token` and `GitHub__Owner` (`docker-compose.yml:9-10`), and it has no
-`env_file`, so a `.env` entry reaches the container only if the compose file
+To let people sign in with Microsoft, also set `ENTRA_TENANT_ID` and `ENTRA_CLIENT_ID` in
+`.env`. Leave both out to keep sign-in off. See [Admin access](#admin-access-admin-entra).
+
+**The shipped `docker-compose.yml` is PAT-only.** The only GitHub settings its `backend`
+service forwards are `GitHub__Token` and `GitHub__Owner` (`docker-compose.yml:9-10`), and it
+has no `env_file`, so a `.env` entry reaches the container only if the compose file
 references it as `${NAME}`. To run App mode under Compose, add these lines to the
 `backend.environment` block and put the matching variables in `.env` (names are
 yours to choose; the keys on the left are the real settings, see
@@ -131,7 +132,7 @@ yours to choose; the keys on the left are the real settings, see
 ```
 
 `GITHUB_TOKEN` must still be set to a non-empty value, because startup validation
-requires `GitHub:Token` in every mode (`Program.cs:33`). A multi-line PEM may be
+requires `GitHub:Token` in every mode (`Program.cs`). A multi-line PEM may be
 written with literal `\n` sequences (`GitHubAppOptions.cs:35-39`).
 
 Open `http://localhost:8082` for the board. The backend snapshot API is at
@@ -160,15 +161,16 @@ dotnet user-secrets set "GitHub:Owner" "<your-org>"
 dotnet run
 ```
 
-The snapshot is then at `http://localhost:5049/api/dashboard/snapshot`; any
-non-API path redirects to `https://www.fixportal.org/ci`. To run a board UI
-against a local API, see [fixportal-ci-frontend](https://github.com/FixPortal/fixportal-ci-frontend).
+The snapshot is then at `http://localhost:5049/api/dashboard/snapshot`. The board's files
+are added when the image is built, so under `dotnet run` every non-API path is a `404`. To
+run a board UI against a local API, see
+[fixportal-ci-frontend](https://github.com/FixPortal/fixportal-ci-frontend).
 
 ## Configuration
 
 Settings are bound from configuration. `src/FixPortal.Ci.Backend.Api/appsettings.json`
 supplies the `GitHub`, `Dashboard`, and `ReviewSignals` defaults; `MergeState`,
-`Admin`, `IdeIntegration`, and `Cors` use code defaults unless host configuration
+`Admin`, `Entra`, `IdeIntegration`, and `Cors` use code defaults unless host configuration
 sets them. The one most forks change is
 `GitHub:Owner`. Any value can be overridden by an environment variable using
 `__` for `:` (e.g. `GitHub__Token`). The full table — owner, token, refresh cadences, archived/
@@ -176,6 +178,9 @@ reusable/CodeQL filters, metrics, merged-PR tracking, and job lanes — is
 documented in **[operator-handoff.md](operator-handoff.md#configuration-model)**.
 
 ### Authentication (`GitHub`, `GitHubApp`)
+
+This section covers the dashboard's own access to GitHub. For who may use the admin
+endpoints, see [Admin access](#admin-access-admin-entra).
 
 The dashboard authenticates **outbound** to GitHub in one of two modes. There is no
 inbound GitHub auth: the App subscribes to no webhook events and is polling credentials
@@ -188,7 +193,7 @@ only.
 
 The App wins whenever both of its settings are present, and GitHub calls then use the
 App credentials instead of `GitHub:Token`. The token must still be non-empty: startup
-validation rejects an empty one in every mode (`Program.cs:33`).
+validation rejects an empty one in every mode (`Program.cs`).
 
 | Setting | Required | Notes |
 |---|---|---|
@@ -209,6 +214,20 @@ missing one source.
 The second reason is budget: the GraphQL points allowance is metered **per user**, so a
 PAT-authenticated dashboard competes with whoever is running `gh` at a terminal. An
 installation gets its own. Both reasons are recorded in full on `GitHubAppOptions`.
+
+### Admin access (`Admin`, `Entra`)
+
+The private snapshot and the merge endpoint accept either of two credentials. Both are
+optional and off by default, and with neither configured the endpoints refuse every caller.
+
+| Credential | Turned on by | Sent as |
+|---|---|---|
+| Microsoft sign-in | `Entra__TenantId` and `Entra__ClientId`, both set | `Authorization: Bearer <access token>` from a user who holds the `CiAdmin` app role |
+| Shared admin key | `Admin__AdminKey` | `X-Admin-Key`, added on a server and never in a browser |
+
+Microsoft sign-in is what lets the served board show private repositories and merge, because
+the board can then sign a person in without holding a shared key. The app registration it
+needs is described in [docs/configuration.md](docs/configuration.md#microsoft-sign-in).
 
 ### Repository selection (`Dashboard`)
 
@@ -289,7 +308,7 @@ FixPortal's worked example, set via deployment configuration:
 }
 ```
 
-The `Reviewers` entries mirror `deploy/bicep/main.bicep:168-266` (reviewer indexes 0
+The `Reviewers` entries mirror `deploy/bicep/main.bicep` (reviewer indexes 0
 to 4). `Enabled`, `RefreshSeconds` and `ExcludedAuthors` are not set by the bicep;
 they come from the `appsettings.json` defaults shown in the table above.
 
@@ -375,6 +394,9 @@ dependencies and needs no registry credentials:
 ```shell
 docker build -t fixportal-ci-backend .
 ```
+
+The build copies the board from the public `fixportal-ci-frontend` image, pinned by digest
+in the `Dockerfile`.
 
 At runtime `GitHub:Token` is required. `GitHub:Owner` defaults to `FixPortal` when you run the image directly, so set it to your organisation; under Docker Compose it must be set explicitly (see `operator-handoff.md`). Every option and its default is listed in [`docs/configuration.md`](docs/configuration.md), and every endpoint with its authentication, status codes and response shape in [`docs/api-reference.md`](docs/api-reference.md).
 
@@ -482,14 +504,14 @@ and `:sha-<full commit SHA>`.
 ### Merge endpoint responses
 
 All errors are JSON `{ "error": "<message>" }`; every response carries
-`Cache-Control: private, no-store` (`DashboardEndpoints.cs:138-211, 282-286, 315-316`).
-Checks run in this order: key, request body, snapshot, repository, GitHub call.
+`Cache-Control: private, no-store` (`DashboardEndpoints.cs`).
+Checks run in this order: admin credential, request body, snapshot, repository, GitHub call.
 
 | Status | Body | When |
 |---|---|---|
 | `200` | `{ "merged": true, "sha": "<merge commit sha>" }` | GitHub returned 200 with `merged` true and a non-blank sha |
 | `400` | `Invalid request body.` / `Pull number must be greater than zero.` / `Head SHA is required.` | Unparseable or null body, `pullNumber <= 0`, blank `headSha` |
-| `401` | `Unauthorized.` | `X-Admin-Key` absent, wrong, or no `Admin:AdminKey` configured (fail-closed) |
+| `401` | `Unauthorized.` | Neither a correct `X-Admin-Key` nor a valid token with the `CiAdmin` role, or neither is configured (fail-closed) |
 | `404` | `Repository not found.` | `repo` (case-insensitive) is not in the current snapshot |
 | `409` | GitHub's message | GitHub answered 405 or 409 (conflict or blocked required check). The pull request is also marked not mergeable (`CONFLICTING`/`DIRTY`) in the cached merge state and served snapshot |
 | `502` | `GitHub merge request failed.` or GitHub's message | GitHub auth/rate-limit/transport/JSON failure, or any other non-merged GitHub answer |
@@ -501,15 +523,16 @@ Concurrent requests for the same repository and pull number are serialised.
 
 | Setting | Rule | Source |
 |---|---|---|
-| `Admin:AdminKey` | Empty is valid and fails closed (admin endpoints return 401). When set, at least 16 characters, checked at startup. | `Program.cs:113-117` |
-| `IdeIntegration:ApiKey` | Empty is valid (`/api/ide/v1/*` returns 401, a startup warning is logged). When set: at least 32 characters, no leading or trailing whitespace, not containing `{{` or `${`, not starting with `@Microsoft.KeyVault(`, and not equal to `Admin:AdminKey`. | `IdeIntegrationOptions.cs:7-14`, `Program.cs:119-126, 288-291` |
+| `Admin:AdminKey` | Empty is valid and fails closed (admin endpoints return 401). When set, at least 16 characters, checked at startup. | `Program.cs` |
+| `Entra:TenantId`, `Entra:ClientId` | Both empty is valid and turns sign-in off. Otherwise both must be set, each a GUID in lower case with hyphens, checked at startup. | `EntraOptions.cs` |
+| `IdeIntegration:ApiKey` | Empty is valid (`/api/ide/v1/*` returns 401, a startup warning is logged). When set: at least 32 characters, no leading or trailing whitespace, not containing `{{` or `${`, not starting with `@Microsoft.KeyVault(`, and not equal to `Admin:AdminKey`. | `IdeIntegrationOptions.cs:7-14`, `Program.cs` |
 
 ### Snapshot contract fixtures
 
 `contracts/dashboard-snapshot.v1.json` (public) and
 `contracts/dashboard-snapshot.admin.v1.json` (admin) are the versioned wire-shape
 fixtures for `GET /api/dashboard/snapshot` and `/api/dashboard/snapshot/admin`.
-They are linked into the test project (`FixPortal.Ci.Backend.Api.Tests.csproj:26-31`) and
+They are linked into the test project (`FixPortal.Ci.Backend.Api.Tests.csproj`) and
 compared against the live endpoint output by `DashboardSnapshotContractFixtureTests.cs:41, 225`,
 so a change to the snapshot shape fails that test until the fixture is updated.
 The `fixportal-ci-frontend` repository checks its parser against `dashboard-snapshot.v1.json`
@@ -521,9 +544,10 @@ in its own CI and release workflows (`npm run test:backend-contract`, `ci.yml:95
 | Endpoint | Description |
 |---|---|
 | `GET /api/dashboard/snapshot` | Anonymous public projection: private repositories are removed server-side unless the security-sensitive `Admin:ExposePrivateToGuests=true` escape hatch is deliberately set. CORS applies; returns `204` before a snapshot exists. Use that escape hatch only on a private, trusted network. |
-| `GET /api/dashboard/snapshot/admin` | Full private-inclusive snapshot. Requires `X-Admin-Key`; every response is `Cache-Control: private, no-store` and `Vary: X-Admin-Key`. |
-| `POST /api/dashboard/merge` | Rebase-merges one pull request using `{ "repo", "pullNumber", "headSha" }`, rejecting the request if the PR head has moved. Requires `X-Admin-Key`; call through a same-origin host/backend proxy because cross-origin browser POST is blocked and the shared key must stay server-side. Status codes and bodies: see [Merge endpoint responses](#merge-endpoint-responses). |
+| `GET /api/dashboard/auth` | Anonymous. The directory, client and scope a browser needs to start a Microsoft sign-in, or `204` when sign-in is off. |
+| `GET /api/dashboard/snapshot/admin` | Full private-inclusive snapshot. Requires `X-Admin-Key` or a token with the `CiAdmin` role; every response is `Cache-Control: private, no-store` and `Vary: X-Admin-Key, Authorization`. |
+| `POST /api/dashboard/merge` | Rebase-merges one pull request using `{ "repo", "pullNumber", "headSha" }`, rejecting the request if the PR head has moved. Requires `X-Admin-Key` or a token with the `CiAdmin` role. Cross-origin browser POST is blocked, so a browser must call it from the same origin. A client that uses the shared key must add it on a server. Status codes and bodies: see [Merge endpoint responses](#merge-endpoint-responses). |
 | `GET /api/health` | Anonymous credential health: `200` healthy or `503` degraded, without exposing the underlying GitHub error. |
 | `GET /api/ide/v1/snapshot` | Full IDE projection. Requires `X-CI-IDE-Key`; `Cache-Control: no-store`, `Vary: X-CI-IDE-Key`, and supports ETag conditional requests. |
 | `GET /api/ide/v1/repositories/{repository}/runs/{runId}/diagnosis` | Failure diagnosis for an IDE snapshot run. Requires `X-CI-IDE-Key`; `Cache-Control: no-store` and `Vary: X-CI-IDE-Key`. |
-| `GET /*` (non-API) | 301 redirect to `https://www.fixportal.org/ci` (observed on `ci.fixportal.org/` 2026-10-27; `/api/*` on the same host is served, not redirected) |
+| `GET /*` (non-API) | The board, from the files in the image. `404` for a missing file, and for every page when the image was built without the board. |
