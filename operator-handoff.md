@@ -139,14 +139,14 @@ which mode is live before re-issuing a token to fix a symptom.
 The dashboard never exposes the token to the browser; all GitHub calls happen
 server-side in the background collector.
 
-`POST /api/dashboard/merge` is the only write path. It requires either a Microsoft
-token from a user who holds the `CiAdmin` role or the configured `X-Admin-Key`, accepts
-one pull request at a time, validates the repository against the current dashboard
-snapshot, and always requests a rebase merge. A browser uses the token. A client that uses
-the shared key must add it on a server; never expose that key to browser JavaScript. Its
-status codes (`200`, `400`, `401`,
-`404`, `409`, `502`, `503`), the `Admin:AdminKey` (>= 16 characters when set) and
-`IdeIntegration:ApiKey` (>= 32 characters, unpadded, distinct from the admin key) rules,
+`POST /api/dashboard/merge` is the only write path. It requires either a Microsoft access
+token with the `access_as_user` scope, from a user who holds the `CiAdmin` role, or the
+configured `X-Admin-Key`. It accepts one pull request at a time, validates the repository
+against the current dashboard snapshot, and always requests a rebase merge. A browser uses
+the token. A client that uses the shared key must add it on a server; never expose that key
+to browser JavaScript. Its status codes (`200`, `400`, `401`, `404`, `409`, `502`, `503`),
+the `Admin:AdminKey` (>= 16 characters when set) and `IdeIntegration:ApiKey` (>= 32
+characters, unpadded, distinct from the admin key) rules,
 and the snapshot contract fixtures are documented in the README under
 [Merge endpoint responses](README.md#merge-endpoint-responses). The Container App is
 pinned to one replica (`deploy/bicep/main.bicep`); do not raise `maxReplicas`,
@@ -284,11 +284,11 @@ domain is a plain **Variable**. Set them once per deployment:
 | Variable | Example | What |
 |---|---|---|
 | `DASHBOARD_GH_APP_ID` | *(numeric App ID)* *(optional)* | GitHub App ID; sets `GitHubApp__AppId`. Used with the `DASHBOARD_GH_APP_PRIVATE_KEY` secret. |
-| `ENTRA_TENANT_ID` | `00000000-0000-0000-0000-000000000000` *(optional)* | Directory whose users may sign in; sets `Entra__TenantId`. Has no effect unless `ENTRA_CLIENT_ID` is set too. |
-| `ENTRA_CLIENT_ID` | `00000000-0000-0000-0000-000000000000` *(optional)* | Application (client) ID of the board's app registration; sets `Entra__ClientId`. Has no effect unless `ENTRA_TENANT_ID` is set too. |
+| `ENTRA_TENANT_ID` | `00000000-0000-0000-0000-000000000000` *(optional)* | Directory whose users may sign in; sets `Entra__TenantId`. The deploy fails if `ENTRA_CLIENT_ID` is not set too. |
+| `ENTRA_CLIENT_ID` | `00000000-0000-0000-0000-000000000000` *(optional)* | Application (client) ID of the board's app registration; sets `Entra__ClientId`. The deploy fails if `ENTRA_TENANT_ID` is not set too. |
 | `CUSTOM_DOMAIN_NAME` | `ci.example.org` *(optional)* | Custom domain for the ingress — already public (it is the URL). Leave **unset/empty** to serve on the generated FQDN. |
 
-> **Admin access is closed by default.** With neither `CI_ADMIN_KEY` nor both `ENTRA_*`
+> **Admin access is closed by default.** With neither `CI_ADMIN_KEY` nor the `ENTRA_*`
 > variables set, the deploy succeeds, the public board works, and the private snapshot and
 > merge endpoints answer every caller with `401`.
 
@@ -355,8 +355,18 @@ To rotate either:
    admin endpoint in the same change.
 3. Re-run the CI workflow on `main`. The deploy rewrites the container-app secret.
 
-To stop accepting an admin key, delete the `CI_ADMIN_KEY` Actions secret and re-run the CI
-workflow. Microsoft sign-in has no secret to rotate.
+To stop accepting an admin key, work in two deploys:
+
+1. Set the `CI_ADMIN_KEY` Actions secret to a new random value that nobody holds, and re-run
+   the CI workflow. From here the old key is refused.
+2. Delete the `CI_ADMIN_KEY` Actions secret and re-run the CI workflow. The deploy then leaves
+   the `admin-key` secret out of the container app.
+
+Step 2 has not been tried yet. Container Apps may refuse to drop a secret that an active
+revision still uses. If that deploy fails, set `CI_ADMIN_KEY` to another random value that
+nobody holds and redeploy. That refuses everyone just as well.
+
+Microsoft sign-in has no secret to rotate.
 
 > ACA caches secrets on the running revision: if you rotate an Actions secret
 > without a full redeploy, restart the revision (`az containerapp revision
