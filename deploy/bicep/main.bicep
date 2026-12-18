@@ -45,9 +45,18 @@ param gitHubAppId string = ''
 @secure()
 param gitHubAppPrivateKey string = ''
 
-@description('Shared key for the /api/dashboard/snapshot/admin and /api/dashboard/merge endpoints. Clients must send this value as the X-Admin-Key header.')
+@description('''Shared key for the /api/dashboard/snapshot/admin and /api/dashboard/merge endpoints.
+Optional: a client that holds the key sends it as the X-Admin-Key header. Empty turns the key
+off, which leaves Microsoft sign-in as the only way in.''')
 @secure()
-param adminKey string
+param adminKey string = ''
+
+@description('''Microsoft Entra directory (tenant) ID. Optional. Supplied together with entraClientId, it
+lets users who hold the CiAdmin app role use the admin endpoints.''')
+param entraTenantId string = ''
+
+@description('Microsoft Entra application (client) ID of the board. Optional. No effect without entraTenantId.')
+param entraClientId string = ''
 
 @description('Shared key for the authenticated CI IDE integration API.')
 @secure()
@@ -114,16 +123,19 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
           value: gitHubToken
         }
         {
-          name: 'admin-key'
-          value: adminKey
-        }
-        {
           name: 'ci-ide-api-key'
           value: ideApiKey
         }
       ],
       // Only declared when supplied: an empty secret value is rejected by Container Apps,
-      // so the App credentials must be absent rather than blank when unconfigured.
+      // so the admin key and the App credentials must be absent rather than blank when
+      // unconfigured.
+      empty(adminKey) ? [] : [
+        {
+          name: 'admin-key'
+          value: adminKey
+        }
+      ],
       empty(gitHubAppPrivateKey) ? [] : [
         {
           name: 'github-app-private-key'
@@ -177,10 +189,6 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'GitHub__Token'
               secretRef: 'github-token'
-            }
-            {
-              name: 'Admin__AdminKey'
-              secretRef: 'admin-key'
             }
             {
               name: 'IdeIntegration__ApiKey'
@@ -294,6 +302,23 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
             name: 'Cors__AllowedOrigins__${i}'
             value: corsAllowedOrigins[i]
           }),
+          empty(adminKey) ? [] : [
+            {
+              name: 'Admin__AdminKey'
+              secretRef: 'admin-key'
+            }
+          ],
+          // Sign-in only when both halves are supplied: the app refuses to start on one.
+          empty(entraTenantId) || empty(entraClientId) ? [] : [
+            {
+              name: 'Entra__TenantId'
+              value: entraTenantId
+            }
+            {
+              name: 'Entra__ClientId'
+              value: entraClientId
+            }
+          ],
           // App credentials only when both halves are supplied. Half-configured must look
           // UNCONFIGURED to the app, which then falls back to the PAT rather than starting
           // up and failing every request with an unsigned JWT.

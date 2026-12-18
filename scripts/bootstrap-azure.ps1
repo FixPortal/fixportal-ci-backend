@@ -240,9 +240,6 @@ if ([string]::IsNullOrWhiteSpace($CustomDomainCertId) -and -not [string]::IsNull
 if ([string]::IsNullOrWhiteSpace($CustomDomainName) -and -not [string]::IsNullOrWhiteSpace($CustomDomainCertId)) {
   $pending += 'Variable CUSTOM_DOMAIN_NAME'
 }
-if ([string]::IsNullOrWhiteSpace($CiAdminKey) -and -not (Get-HasGitHubSecret -Name CI_ADMIN_KEY)) {
-  $pending += 'Secret CI_ADMIN_KEY'
-}
 
 Write-Host ""
 if ($pending.Count -eq 0) {
