@@ -84,10 +84,10 @@ data immediately instead of blanking.
   requests a rebase merge through `GitHubOrgClient`. The GitHub credential's only
   write grant is `Contents`.
 - **One check decides who is an admin.** `DashboardEndpoints.IsAdmin` guards both the
-  private snapshot and the merge. It accepts the shared key, or a Microsoft token whose
-  user holds the `CiAdmin` role. Both are optional, and with neither configured it
-  refuses everyone. Authentication only identifies the caller, so a bad token on a
-  public route is ignored.
+  private snapshot and the merge. It accepts the shared key, or a Microsoft access token
+  that carries the `access_as_user` scope and whose user holds the `CiAdmin` role. Both
+  are optional, and with neither configured it refuses everyone. Authentication only
+  identifies the caller, so a bad token on a public route is ignored.
 - **Review and merge facts are intentionally separate.** `ReviewSignalEnrichmentWorker`
   is enabled only with a reviewer roster and incrementally refreshes changed PRs;
   `MergeStateEnrichmentWorker`, enabled by default, refreshes GitHub's merge

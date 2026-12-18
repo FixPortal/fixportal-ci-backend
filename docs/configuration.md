@@ -91,7 +91,8 @@ They come from an app registration in Microsoft Entra ID with these settings:
 | Access token version | `2` (`requestedAccessTokenVersion` in the manifest). Version 1 tokens are refused. |
 | App role | Value `CiAdmin`, allowed for users and groups, assigned to each person who may merge |
 
-The backend holds no secret for this. It checks each token's signature, issuer, audience, lifetime
-and role against the directory's published keys, so it needs outbound HTTPS to
-`login.microsoftonline.com`. While that host cannot be reached for the keys, tokens are refused, and
-the public board and the admin key keep working.
+The backend holds no secret for this. It checks each token's signature against the directory's
+published keys, and then its issuer, audience, lifetime, scope and role. The token must carry both the
+`access_as_user` scope and the `CiAdmin` role, so an ID token is refused. Fetching the keys needs
+outbound HTTPS to `login.microsoftonline.com`. While that host cannot be reached for them, tokens are
+refused, and the public board and the admin key keep working.

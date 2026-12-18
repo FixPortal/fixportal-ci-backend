@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using System.Text.Json;
 using FixPortal.Ci.Backend.Api.Dashboard.Configuration;
 using FixPortal.Ci.Backend.Api.Dashboard.Services;
@@ -83,7 +84,7 @@ public static class DashboardEndpoints
                     {
                         entra.TenantId,
                         entra.ClientId,
-                        Scope = $"api://{entra.ClientId}/access_as_user",
+                        Scope = $"api://{entra.ClientId}/{EntraOptions.AccessScope}",
                     }
                 )
                 : Results.NoContent();
@@ -167,7 +168,15 @@ public static class DashboardEndpoints
     private static bool IsAdmin(HttpRequest request, string? configuredKey)
     {
         return SharedKeyComparer.Matches(request.Headers["X-Admin-Key"].FirstOrDefault(), configuredKey)
-            || request.HttpContext.User.IsInRole(EntraOptions.AdminRole);
+            || IsSignedInAdmin(request.HttpContext.User);
+    }
+
+    // The role alone is not enough: an ID token for the same application carries it too, and only
+    // an access token issued for this API has the scope. scp is a space-separated list.
+    private static bool IsSignedInAdmin(ClaimsPrincipal user)
+    {
+        return user.IsInRole(EntraOptions.AdminRole)
+            && user.FindFirst("scp")?.Value.Split(' ').Contains(EntraOptions.AccessScope) == true;
     }
 
     private static async Task<IResult> HandleMergeAsync(

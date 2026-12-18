@@ -222,7 +222,7 @@ optional and off by default, and with neither configured the endpoints refuse ev
 
 | Credential | Turned on by | Sent as |
 |---|---|---|
-| Microsoft sign-in | `Entra__TenantId` and `Entra__ClientId`, both set | `Authorization: Bearer <access token>` from a user who holds the `CiAdmin` app role |
+| Microsoft sign-in | `Entra__TenantId` and `Entra__ClientId`, both set | `Authorization: Bearer <access token>` with the `access_as_user` scope, from a user who holds the `CiAdmin` app role |
 | Shared admin key | `Admin__AdminKey` | `X-Admin-Key`, added on a server and never in a browser |
 
 Microsoft sign-in is what lets the served board show private repositories and merge, because
@@ -511,7 +511,7 @@ Checks run in this order: admin credential, request body, snapshot, repository, 
 |---|---|---|
 | `200` | `{ "merged": true, "sha": "<merge commit sha>" }` | GitHub returned 200 with `merged` true and a non-blank sha |
 | `400` | `Invalid request body.` / `Pull number must be greater than zero.` / `Head SHA is required.` | Unparseable or null body, `pullNumber <= 0`, blank `headSha` |
-| `401` | `Unauthorized.` | Neither a correct `X-Admin-Key` nor a valid token with the `CiAdmin` role, or neither is configured (fail-closed) |
+| `401` | `Unauthorized.` | Neither a correct `X-Admin-Key` nor a valid access token with the `CiAdmin` role and the `access_as_user` scope, or neither is configured (fail-closed) |
 | `404` | `Repository not found.` | `repo` (case-insensitive) is not in the current snapshot |
 | `409` | GitHub's message | GitHub answered 405 or 409 (conflict or blocked required check). The pull request is also marked not mergeable (`CONFLICTING`/`DIRTY`) in the cached merge state and served snapshot |
 | `502` | `GitHub merge request failed.` or GitHub's message | GitHub auth/rate-limit/transport/JSON failure, or any other non-merged GitHub answer |
@@ -545,8 +545,8 @@ in its own CI and release workflows (`npm run test:backend-contract`, `ci.yml:95
 |---|---|
 | `GET /api/dashboard/snapshot` | Anonymous public projection: private repositories are removed server-side unless the security-sensitive `Admin:ExposePrivateToGuests=true` escape hatch is deliberately set. CORS applies; returns `204` before a snapshot exists. Use that escape hatch only on a private, trusted network. |
 | `GET /api/dashboard/auth` | Anonymous. The directory, client and scope a browser needs to start a Microsoft sign-in, or `204` when sign-in is off. |
-| `GET /api/dashboard/snapshot/admin` | Full private-inclusive snapshot. Requires `X-Admin-Key` or a token with the `CiAdmin` role; every response is `Cache-Control: private, no-store` and `Vary: X-Admin-Key, Authorization`. |
-| `POST /api/dashboard/merge` | Rebase-merges one pull request using `{ "repo", "pullNumber", "headSha" }`, rejecting the request if the PR head has moved. Requires `X-Admin-Key` or a token with the `CiAdmin` role. Cross-origin browser POST is blocked, so a browser must call it from the same origin. A client that uses the shared key must add it on a server. Status codes and bodies: see [Merge endpoint responses](#merge-endpoint-responses). |
+| `GET /api/dashboard/snapshot/admin` | Full private-inclusive snapshot. Requires `X-Admin-Key` or an access token with the `CiAdmin` role and the `access_as_user` scope; every response is `Cache-Control: private, no-store` and `Vary: X-Admin-Key, Authorization`. |
+| `POST /api/dashboard/merge` | Rebase-merges one pull request using `{ "repo", "pullNumber", "headSha" }`, rejecting the request if the PR head has moved. Requires `X-Admin-Key` or an access token with the `CiAdmin` role and the `access_as_user` scope. Cross-origin browser POST is blocked, so a browser must call it from the same origin. A client that uses the shared key must add it on a server. Status codes and bodies: see [Merge endpoint responses](#merge-endpoint-responses). |
 | `GET /api/health` | Anonymous credential health: `200` healthy or `503` degraded, without exposing the underlying GitHub error. |
 | `GET /api/ide/v1/snapshot` | Full IDE projection. Requires `X-CI-IDE-Key`; `Cache-Control: no-store`, `Vary: X-CI-IDE-Key`, and supports ETag conditional requests. |
 | `GET /api/ide/v1/repositories/{repository}/runs/{runId}/diagnosis` | Failure diagnosis for an IDE snapshot run. Requires `X-CI-IDE-Key`; `Cache-Control: no-store` and `Vary: X-CI-IDE-Key`. |
