@@ -147,6 +147,20 @@ public class DeploymentPostureTests
         workflow.Should().Contain($"{parameter}=\"${variable}\"");
     }
 
+    // The template drops a half-set pair, so without this check the deploy is green and sign-in is off.
+    [Theory]
+    [InlineData("ENTRA_TENANT_ID", "ENTRA_CLIENT_ID")]
+    [InlineData("ENTRA_CLIENT_ID", "ENTRA_TENANT_ID")]
+    public void The_deploy_job_fails_when_only_one_sign_in_variable_is_set(string set, string missing)
+    {
+        Read(".github", "workflows", "ci.yml")
+            .Should()
+            .MatchRegex(
+                $@"if \[ -n ""\${set}"" \] && \[ -z ""\${missing}"" \]; then\s+"
+                    + $@"echo ""{missing} must be set when {set} is set\."" >&2\s+exit 1\s+fi"
+            );
+    }
+
     // Compose forwards only the keys it names, so without these lines a value in .env does nothing
     // and nobody can tell why the board offers no sign-in.
     [Theory]
@@ -164,7 +178,9 @@ public class DeploymentPostureTests
 
         dockerfile
             .Should()
-            .MatchRegex(@"(?m)^FROM ghcr\.io/fixportal/fixportal-ci-frontend:latest@sha256:[0-9a-f]{64} AS ui\r?$")
+            .MatchRegex(
+                @"(?m)^FROM --platform=linux/amd64 ghcr\.io/fixportal/fixportal-ci-frontend:latest@sha256:[0-9a-f]{64} AS ui\r?$"
+            )
             .And.MatchRegex(@"(?m)^COPY --from=ui /usr/share/nginx/html \./wwwroot\r?$");
         Read(".github", "workflows", "ci.yml").Should().Contain("test -s /app/wwwroot/index.html;");
     }
