@@ -5,6 +5,7 @@ using FixPortal.Ci.Backend.Api.Dashboard.Endpoints;
 using FixPortal.Ci.Backend.Api.Dashboard.HostedServices;
 using FixPortal.Ci.Backend.Api.Dashboard.Model;
 using FixPortal.Ci.Backend.Api.Dashboard.Services;
+using FixPortal.Ci.Backend.Api.Hosting;
 using FixPortal.Ci.Backend.Api.Ide;
 using FixPortal.Ci.Backend.Api.Integrations.GitHub;
 using FixPortal.Ci.Backend.Api.Integrations.Lizard;
@@ -364,14 +365,10 @@ if (entra.IsConfigured)
 app.MapDashboardEndpoints();
 app.MapIdeEndpoints();
 
-// Unmatched API routes return 404. Non-API routes redirect permanently to the
-// canonical UI location — the CI board is now served by the host site at /ci.
-// The destination is a fixed, well-known absolute URI, so S1075 (no hardcoded URIs)
-// does not apply.
-#pragma warning disable S1075
+// An unmatched API route is a 404, never the board's page: a client expecting JSON must not
+// be handed HTML with a 200.
 app.MapFallback("/api/{**rest}", () => Results.NotFound());
-app.MapFallback(() => Results.Redirect("https://www.fixportal.org/ci", permanent: true));
-#pragma warning restore S1075
+app.MapBoardUi();
 
 await app.RunAsync();
 

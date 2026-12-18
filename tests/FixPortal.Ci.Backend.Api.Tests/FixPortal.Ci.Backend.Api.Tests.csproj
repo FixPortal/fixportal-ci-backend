@@ -24,6 +24,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Update="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures\board-ui\**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\contracts\dashboard-snapshot.v1.json"
           Link="Contracts\dashboard-snapshot.v1.json"
           CopyToOutputDirectory="PreserveNewest" />

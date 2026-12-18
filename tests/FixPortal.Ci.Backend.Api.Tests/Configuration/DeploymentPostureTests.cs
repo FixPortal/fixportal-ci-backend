@@ -107,6 +107,18 @@ public class DeploymentPostureTests
             );
     }
 
+    [Fact]
+    public void Image_carries_a_digest_pinned_board_in_its_web_root()
+    {
+        var dockerfile = Read("Dockerfile");
+
+        dockerfile
+            .Should()
+            .MatchRegex(@"(?m)^FROM ghcr\.io/fixportal/fixportal-ci-frontend:latest@sha256:[0-9a-f]{64} AS ui\r?$")
+            .And.MatchRegex(@"(?m)^COPY --from=ui /usr/share/nginx/html \./wwwroot\r?$");
+        Read(".github", "workflows", "ci.yml").Should().Contain("test -s /app/wwwroot/index.html;");
+    }
+
     // G21: ExposePrivateToGuests makes the anonymous snapshot return private repositories. The compose
     // file explains how to opt in locally, but it must never set the key itself.
     [Fact]
