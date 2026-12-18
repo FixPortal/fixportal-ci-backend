@@ -55,6 +55,24 @@ updates:
       - dependency-name: "Microsoft.OpenApi"
         update-types: ["version-update:semver-major"]
 
+  # Weekly, where the others are monthly: the Dockerfile pins the board image by digest, so a
+  # board release is deployed only through one of these bumps.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      time: "06:00"
+      timezone: Europe/London
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
+      include: scope
+    ignore:
+      # The .NET images must match the net10.0 target framework, and no pull request check
+      # builds the image, so nothing would catch a major bump before it merged.
+      - dependency-name: "dotnet/*"
+        update-types: ["version-update:semver-major"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

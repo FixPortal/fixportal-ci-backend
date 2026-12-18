@@ -1,5 +1,8 @@
-# Build stage: .NET SDK only (the UI is no longer served from this container;
-# ci.fixportal.org now redirects to www.fixportal.org/ci).
+# The published board, which the API serves from its web root. Pinned by digest so a rebuild of
+# a commit always carries the same board. Dependabot raises the bumps.
+FROM ghcr.io/fixportal/fixportal-ci-frontend:latest@sha256:1b67e6f0f00e31ddfd0d260117c428f0e204fb8d6d1c30fede4248267a6b4dde AS ui
+
+# Build stage: .NET SDK only, because the board arrives already built.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 # Copy restore metadata first to maximise layer cache reuse for NuGet restore.
@@ -24,6 +27,7 @@ RUN apt-get update \
     && /opt/venv/bin/pip install --no-cache-dir lizard==1.22.2 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app .
+COPY --from=ui /usr/share/nginx/html ./wwwroot
 # Writable, app-owned dir for the snapshot file (overrides the appsettings default).
 # $APP_UID is the non-root user shipped in the .NET runtime images.
 RUN mkdir -p /app/data && chown -R $APP_UID:0 /app/data

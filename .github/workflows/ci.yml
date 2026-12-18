@@ -147,7 +147,7 @@ jobs:
       - name: Smoke-test the image before publishing
         run: >
           docker run --rm --entrypoint sh fixportal-ci-backend:smoke -c
-          'set -e; git --version; lizard --version; touch /app/data/.write-probe; rm /app/data/.write-probe; test "$(id -u)" != 0'
+          'set -e; git --version; lizard --version; test -s /app/wwwroot/index.html; touch /app/data/.write-probe; rm /app/data/.write-probe; test "$(id -u)" != 0'
 
       - name: Build and push to GHCR
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

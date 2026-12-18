@@ -387,17 +387,6 @@ public class DashboardEndpointTests(WebApplicationFactory<Program> factory)
         _ = repo0.GetProperty("workflows")[0].GetProperty("state").GetString().Should().Be("success");
     }
 
-    [Fact]
-    public async Task Unknown_routes_should_redirect_to_the_public_CI_page()
-    {
-        using var client = CreateClient(seed: null, adminKey: null, githubHandler: null, allowAutoRedirect: false);
-
-        using var response = await client.GetAsync("/unknown-route", TestContext.Current.CancellationToken);
-
-        _ = response.StatusCode.Should().Be(HttpStatusCode.MovedPermanently);
-        _ = response.Headers.Location.Should().Be(new Uri("https://www.fixportal.org/ci"));
-    }
-
     [Theory]
     [InlineData("/openapi/v1.json", "application/json")]
     [InlineData("/scalar/v1", "text/html")]
@@ -412,9 +401,9 @@ public class DashboardEndpointTests(WebApplicationFactory<Program> factory)
     }
 
     [Theory]
-    [InlineData("/openapi/v1.json", HttpStatusCode.NotFound)]
-    [InlineData("/scalar/v1", HttpStatusCode.MovedPermanently)]
-    public async Task Api_documentation_routes_are_not_exposed_in_production(string path, HttpStatusCode status)
+    [InlineData("/openapi/v1.json")]
+    [InlineData("/scalar/v1")]
+    public async Task Api_documentation_routes_are_not_exposed_in_production(string path)
     {
         using var client = CreateClient(
             seed: null,
@@ -426,11 +415,7 @@ public class DashboardEndpointTests(WebApplicationFactory<Program> factory)
 
         using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
 
-        _ = response.StatusCode.Should().Be(status);
-        if (status == HttpStatusCode.MovedPermanently)
-        {
-            _ = response.Headers.Location.Should().Be(new Uri("https://www.fixportal.org/ci"));
-        }
+        _ = response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     // CB-H7: the HTTP wire contract must serialize enums as camelCase strings (not
