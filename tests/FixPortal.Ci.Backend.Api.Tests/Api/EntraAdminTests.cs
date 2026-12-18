@@ -50,6 +50,10 @@ public sealed class EntraAdminTests : IDisposable
         CiAdmin,
         NoRole,
         WrongCaseRole,
+        NoScope,
+        LongerScope,
+        WrongCaseScope,
+        SeveralScopes,
         WrongAudience,
         WrongIssuer,
         Expired,
@@ -69,6 +73,10 @@ public sealed class EntraAdminTests : IDisposable
     [InlineData(Token.None, HttpStatusCode.Unauthorized)]
     [InlineData(Token.NoRole, HttpStatusCode.Unauthorized)]
     [InlineData(Token.WrongCaseRole, HttpStatusCode.Unauthorized)]
+    [InlineData(Token.SeveralScopes, HttpStatusCode.OK)]
+    [InlineData(Token.NoScope, HttpStatusCode.Unauthorized)]
+    [InlineData(Token.LongerScope, HttpStatusCode.Unauthorized)]
+    [InlineData(Token.WrongCaseScope, HttpStatusCode.Unauthorized)]
     [InlineData(Token.WrongAudience, HttpStatusCode.Unauthorized)]
     [InlineData(Token.WrongIssuer, HttpStatusCode.Unauthorized)]
     [InlineData(Token.Expired, HttpStatusCode.Unauthorized)]
@@ -294,7 +302,18 @@ public sealed class EntraAdminTests : IDisposable
             return "not-a-token";
         }
 
-        var claims = new Dictionary<string, object> { ["scp"] = "access_as_user" };
+        var claims = new Dictionary<string, object>();
+        // What an ID token for the same application looks like: the role, and no scope.
+        if (token != Token.NoScope)
+        {
+            claims["scp"] = token switch
+            {
+                Token.LongerScope => "access_as_user_readonly",
+                Token.WrongCaseScope => "Access_As_User",
+                Token.SeveralScopes => "other access_as_user",
+                _ => "access_as_user",
+            };
+        }
         if (token != Token.NoRole)
         {
             claims["roles"] = new[] { token == Token.WrongCaseRole ? "ciadmin" : "CiAdmin" };

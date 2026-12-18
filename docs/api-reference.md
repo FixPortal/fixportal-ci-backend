@@ -21,13 +21,14 @@ property names are camelCase. Instants are ISO-8601 UTC strings. Captured exampl
 **Admin** means either of these, and each works only when it is configured:
 
 - `Authorization: Bearer <token>`, where the token is a Microsoft Entra v2.0 access token issued by
-  the directory in `Entra:TenantId` for the application in `Entra:ClientId`, to a user who holds the
-  `CiAdmin` app role. The role name is case-sensitive.
+  the directory in `Entra:TenantId` for the application in `Entra:ClientId`. It must carry the
+  `access_as_user` scope in `scp`, and its user must hold the `CiAdmin` app role. Both names are
+  case-sensitive. An ID token has no scope and is refused.
 - `X-Admin-Key` with the value of `Admin:AdminKey`.
 
-Anything else is a `401`, including a valid token without the role. With neither configured, every
-request is refused. A bearer token is ignored on the other endpoints, so an expired one does not
-affect a public request.
+Anything else is a `401`, including a valid token without the role or the scope. With neither
+configured, every request is refused. A bearer token is ignored on the other endpoints, so an
+expired one does not affect a public request.
 
 Keys are compared in constant time. An unset key fails closed: every request that relies on it
 is refused with `401`. See [configuration.md](configuration.md) for `Admin:AdminKey`,

@@ -12,6 +12,9 @@ public sealed class EntraOptions
     /// <summary>App role a signed-in user must hold to use the admin endpoints.</summary>
     public const string AdminRole = "CiAdmin";
 
+    /// <summary>Scope an access token must carry. The app registration must expose the same name.</summary>
+    public const string AccessScope = "access_as_user";
+
     public string TenantId { get; init; } = "";
 
     public string ClientId { get; init; } = "";
