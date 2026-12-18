@@ -72,10 +72,27 @@ public static class DashboardEndpoints
             return Results.Ok(snapshot);
         });
 
-        // Full snapshot including private repositories. Protected by a shared
-        // key that the host application holds server-side and forwards
-        // as X-Admin-Key — the key never reaches the browser. Returns 401 when
-        // the key is absent, wrong, or not configured (fail-closed).
+        // What a browser needs to start a Microsoft sign-in. These are public identifiers, not
+        // secrets. 204 means sign-in is off and the board stays anonymous.
+        _ = endpoints.MapGet("/api/dashboard/auth", (IOptions<EntraOptions> options) =>
+        {
+            var entra = options.Value;
+            return entra.IsConfigured
+                ? Results.Ok(
+                    new
+                    {
+                        entra.TenantId,
+                        entra.ClientId,
+                        Scope = $"api://{entra.ClientId}/access_as_user",
+                    }
+                )
+                : Results.NoContent();
+        });
+
+        // Full snapshot including private repositories. Open to a signed-in user with the
+        // CiAdmin role, or to a host application that holds the shared key server-side and
+        // forwards it as X-Admin-Key, so the key never reaches the browser. Returns 401 when
+        // neither is presented, or neither is configured (fail-closed).
         _ = endpoints.MapGet(
             "/api/dashboard/snapshot/admin",
             (HttpRequest request, HttpResponse response, DashboardSnapshotState state, IOptions<AdminOptions> admin) =>
@@ -147,9 +164,10 @@ public static class DashboardEndpoints
         return reference is { } r && now - r > Duration.FromSeconds(Math.Max(20L * refreshSeconds, 900));
     }
 
-    private static bool IsAdmin(HttpRequest request, string? configured)
+    private static bool IsAdmin(HttpRequest request, string? configuredKey)
     {
-        return SharedKeyComparer.Matches(request.Headers["X-Admin-Key"].FirstOrDefault(), configured);
+        return SharedKeyComparer.Matches(request.Headers["X-Admin-Key"].FirstOrDefault(), configuredKey)
+            || request.HttpContext.User.IsInRole(EntraOptions.AdminRole);
     }
 
     private static async Task<IResult> HandleMergeAsync(
@@ -300,7 +318,7 @@ public static class DashboardEndpoints
     private static void PreventSensitiveCaching(HttpResponse response)
     {
         response.Headers.CacheControl = "private, no-store";
-        response.Headers.Vary = "X-Admin-Key";
+        response.Headers.Vary = "X-Admin-Key, Authorization";
     }
 
     private static MergeGate RentMergeGate((string Repo, int PullNumber) key)
