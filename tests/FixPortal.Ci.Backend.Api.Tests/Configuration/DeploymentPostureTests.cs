@@ -107,6 +107,56 @@ public class DeploymentPostureTests
             );
     }
 
+    // deploy runs on every merge to main, so a repository with no CI_ADMIN_KEY and no ENTRA_* values
+    // must still produce a valid template: Container Apps rejects an empty secret, and the app refuses
+    // to start on a blank or half-set sign-in.
+    [Fact]
+    public void A_deployment_with_neither_the_admin_key_nor_sign_in_settings_omits_both()
+    {
+        var bicep = Read("deploy", "bicep", "main.bicep");
+
+        foreach (var parameter in new[] { "adminKey", "entraTenantId", "entraClientId" })
+        {
+            bicep.Should().Contain($"param {parameter} string = ''", $"{parameter} must be optional");
+        }
+        bicep
+            .Should()
+            .MatchRegex(@"empty\(adminKey\) \? \[\] : \[\s*\{\s*name: 'admin-key'\s*value: adminKey\s*\}\s*\]")
+            .And.MatchRegex(
+                @"empty\(adminKey\) \? \[\] : \[\s*\{\s*name: 'Admin__AdminKey'\s*secretRef: 'admin-key'\s*\}\s*\]"
+            )
+            .And.MatchRegex(
+                @"empty\(entraTenantId\) \|\| empty\(entraClientId\) \? \[\] : \[\s*"
+                    + @"\{\s*name: 'Entra__TenantId'\s*value: entraTenantId\s*\}\s*"
+                    + @"\{\s*name: 'Entra__ClientId'\s*value: entraClientId\s*\}\s*\]"
+            );
+        Regex
+            .Count(bicep, "name: '(admin-key|Admin__AdminKey)'", RegexOptions.None, TimeSpan.FromSeconds(5))
+            .Should()
+            .Be(2, "no second, unconditional declaration may exist");
+    }
+
+    [Theory]
+    [InlineData("ENTRA_TENANT_ID", "entraTenantId")]
+    [InlineData("ENTRA_CLIENT_ID", "entraClientId")]
+    public void The_deploy_job_passes_each_sign_in_variable_to_its_own_parameter(string variable, string parameter)
+    {
+        var workflow = Read(".github", "workflows", "ci.yml");
+
+        workflow.Should().Contain($"{variable}: ${{{{ vars.{variable} }}}}");
+        workflow.Should().Contain($"{parameter}=\"${variable}\"");
+    }
+
+    // Compose forwards only the keys it names, so without these lines a value in .env does nothing
+    // and nobody can tell why the board offers no sign-in.
+    [Theory]
+    [InlineData("Entra__TenantId", "ENTRA_TENANT_ID")]
+    [InlineData("Entra__ClientId", "ENTRA_CLIENT_ID")]
+    public void Compose_forwards_each_sign_in_variable_and_defaults_it_to_empty(string setting, string variable)
+    {
+        Read("docker-compose.yml").Should().MatchRegex($@"(?m)^      {setting}: \$\{{{variable}:-\}}\r?$");
+    }
+
     [Fact]
     public void Image_carries_a_digest_pinned_board_in_its_web_root()
     {

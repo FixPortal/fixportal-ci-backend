@@ -5,6 +5,7 @@ using AwesomeAssertions;
 using FixPortal.Ci.Backend.Api.Dashboard.Configuration;
 using FixPortal.Ci.Backend.Api.Ide;
 using FixPortal.Ci.Backend.Api.Integrations.GitHub;
+using FixPortal.Ci.Backend.Api.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -36,6 +37,7 @@ public class BicepEnvironmentBindingTests
         ["GitHub"] = typeof(GitHubOptions),
         ["GitHubApp"] = typeof(GitHubAppOptions),
         ["Admin"] = typeof(AdminOptions),
+        ["Entra"] = typeof(EntraOptions),
         ["IdeIntegration"] = typeof(IdeIntegrationOptions),
         ["Dashboard"] = typeof(DashboardOptions),
         ["ReviewSignals"] = typeof(ReviewSignalsOptions),
@@ -84,6 +86,8 @@ public class BicepEnvironmentBindingTests
                     "GitHub__Owner",
                     "GitHub__Token",
                     "Admin__AdminKey",
+                    "Entra__TenantId",
+                    "Entra__ClientId",
                     "IdeIntegration__ApiKey",
                     "Dashboard__RefreshSeconds",
                     "GitHubApp__AppId",

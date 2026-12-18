@@ -231,7 +231,11 @@ jobs:
           # and the dashboard keeps using the PAT, so this deploys safely either way.
           DASHBOARD_GH_APP_ID: ${{ vars.DASHBOARD_GH_APP_ID }}
           DASHBOARD_GH_APP_PRIVATE_KEY: ${{ secrets.DASHBOARD_GH_APP_PRIVATE_KEY }}
+          # All optional. With no key, and without both ENTRA_* values, the admin routes refuse
+          # every caller, so this deploys safely with any of them unset.
           CI_ADMIN_KEY: ${{ secrets.CI_ADMIN_KEY }}
+          ENTRA_TENANT_ID: ${{ vars.ENTRA_TENANT_ID }}
+          ENTRA_CLIENT_ID: ${{ vars.ENTRA_CLIENT_ID }}
           CI_IDE_API_KEY: ${{ secrets.CI_IDE_API_KEY }}
           ACA_ENVIRONMENT_ID: ${{ secrets.ACA_ENVIRONMENT_ID }}
           PULL_IDENTITY_ID: ${{ secrets.PULL_IDENTITY_ID }}
@@ -294,6 +298,8 @@ jobs:
             acrLoginServer="$ACR_LOGIN_SERVER"
             pullIdentityId="$PULL_IDENTITY_ID"
             gitHubAppId="$DASHBOARD_GH_APP_ID"
+            entraTenantId="$ENTRA_TENANT_ID"
+            entraClientId="$ENTRA_CLIENT_ID"
           )
 
           if [ -n "$CUSTOM_DOMAIN_NAME" ]; then

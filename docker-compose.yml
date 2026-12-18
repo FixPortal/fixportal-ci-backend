@@ -8,6 +8,10 @@ services:
     environment:
       GitHub__Token: ${GITHUB_TOKEN}
       GitHub__Owner: ${GITHUB_OWNER}
+      # Optional Microsoft sign-in for private repositories and merging. Set both in .env, or
+      # neither: empty means sign-in is off, and the backend refuses to start on only one.
+      Entra__TenantId: ${ENTRA_TENANT_ID:-}
+      Entra__ClientId: ${ENTRA_CLIENT_ID:-}
       # The unauthenticated /api/dashboard/snapshot endpoint serves the PUBLIC
       # snapshot only — private repos are filtered server-side. Do NOT set
       # Admin__ExposePrivateToGuests here: it makes that anonymous endpoint return
