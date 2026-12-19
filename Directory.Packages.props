@@ -19,7 +19,7 @@
     <PackageVersion Include="NodaTime.Serialization.SystemTextJson" Version="1.4.0" />
     <PackageVersion Include="NodaTime.Testing" Version="3.3.7" />
     <!-- Scalar -->
-    <PackageVersion Include="Scalar.AspNetCore" Version="3.4.0" />
+    <PackageVersion Include="Scalar.AspNetCore" Version="3.6.0" />
     <!-- OpenApi vuln override -->
     <PackageVersion Include="Microsoft.OpenApi" Version="2.13.1" />
     <!-- Transitive via Microsoft.IdentityModel.Tokens; pinned for GHSA-jhxf-6qff-p2jg (fixed in 10.0.16). -->
