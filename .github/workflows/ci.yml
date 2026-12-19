@@ -144,10 +144,13 @@ jobs:
           cache-to: type=gha,mode=max
           tags: fixportal-ci-backend:smoke
 
+      # The grep: a pinned board from before sign-in looks healthy, but has no Sign in button.
       - name: Smoke-test the image before publishing
         run: >
           docker run --rm --entrypoint sh fixportal-ci-backend:smoke -c
-          'set -e; git --version; lizard --version; test -s /app/wwwroot/index.html; touch /app/data/.write-probe; rm /app/data/.write-probe; test "$(id -u)" != 0'
+          'set -e; git --version; lizard --version; test -s /app/wwwroot/index.html;
+          grep -rqF api/dashboard/auth /app/wwwroot/assets || { echo "::error::The bundled board has no Microsoft sign-in. Pin a newer fixportal-ci-frontend digest in the Dockerfile."; exit 1; };
+          touch /app/data/.write-probe; rm /app/data/.write-probe; test "$(id -u)" != 0'
 
       - name: Build and push to GHCR
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
