@@ -182,7 +182,13 @@ public class DeploymentPostureTests
                 @"(?m)^FROM --platform=linux/amd64 ghcr\.io/fixportal/fixportal-ci-frontend:latest@sha256:[0-9a-f]{64} AS ui\r?$"
             )
             .And.MatchRegex(@"(?m)^COPY --from=ui /usr/share/nginx/html \./wwwroot\r?$");
-        Read(".github", "workflows", "ci.yml").Should().Contain("test -s /app/wwwroot/index.html;");
+        Read(".github", "workflows", "ci.yml")
+            .Should()
+            .Contain("test -s /app/wwwroot/index.html;")
+            .And.MatchRegex(
+                @"grep -rqF api/dashboard/auth /app/wwwroot/assets \|\| \{ echo ""::error::[^""]+""; exit 1; \};",
+                "a board that cannot sign anyone in must not be published"
+            );
     }
 
     // G21: ExposePrivateToGuests makes the anonymous snapshot return private repositories. The compose
