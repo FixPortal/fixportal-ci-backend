@@ -311,18 +311,29 @@ public class DashboardEndpointTests(WebApplicationFactory<Program> factory)
         }
     }
 
-    private static async Task WaitForQueuedMergeGateWaitersAsync(int expectedWaiters, CancellationToken ct)
+    private static async Task WaitForQueuedMergeGateWaitersAsync(string repo, int expectedWaiters, CancellationToken ct)
     {
         var timer = Stopwatch.StartNew();
         while (timer.Elapsed < TimeSpan.FromSeconds(10))
         {
-            if (DashboardEndpoints.PendingMergeGateWaiters("public-repo", 42) == expectedWaiters)
+            if (DashboardEndpoints.PendingMergeGateWaiters(repo, 42) == expectedWaiters)
             {
                 return;
             }
             await Task.Delay(10, ct);
         }
         throw new TimeoutException($"Expected {expectedWaiters} requests queued at the merge semaphore.");
+    }
+
+    private static DashboardSnapshot SnapshotWithPublicRepoRenamed(string name)
+    {
+        var seed = SnapshotWithPrivateRepo();
+        return seed with
+        {
+            Repositories = seed
+                .Repositories.Select(repo => repo.Name == "public-repo" ? repo with { Name = name } : repo)
+                .ToArray(),
+        };
     }
 
     [Fact]
@@ -1387,11 +1398,14 @@ public class DashboardEndpointTests(WebApplicationFactory<Program> factory)
     public async Task Concurrent_merge_requests_for_the_same_pull_request_should_be_serialized()
     {
         var handler = new BlockingMergeHandler();
-        var client = CreateClient(SnapshotWithPrivateRepo(), AdminKey, handler);
+        // Merge gates are process-wide and keyed by repository and pull number: a shared name lets a
+        // merge from a test class running in parallel queue here and be counted as this test's waiter.
+        var repoName = $"serialized-{Guid.NewGuid():N}";
+        var client = CreateClient(SnapshotWithPublicRepoRenamed(repoName), AdminKey, handler);
         using var ceiling = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         ceiling.CancelAfter(TimeSpan.FromSeconds(30));
-        using var firstRequest = CreateMergeRequest("public-repo", 42);
-        using var secondRequest = CreateMergeRequest("public-repo", 42);
+        using var firstRequest = CreateMergeRequest(repoName, 42);
+        using var secondRequest = CreateMergeRequest(repoName, 42);
 
         HttpResponseMessage? firstResponse = null;
         HttpResponseMessage? secondResponse = null;
@@ -1400,7 +1414,7 @@ public class DashboardEndpointTests(WebApplicationFactory<Program> factory)
             var first = client.SendAsync(firstRequest, ceiling.Token);
             await handler.FirstEntered.Task.WaitAsync(ceiling.Token);
             var second = client.SendAsync(secondRequest, ceiling.Token);
-            await WaitForQueuedMergeGateWaitersAsync(1, ceiling.Token);
+            await WaitForQueuedMergeGateWaitersAsync(repoName, 1, ceiling.Token);
             _ = handler
                 .SecondEntered.Task.IsCompleted.Should()
                 .BeFalse("the second request is queued and must wait behind the first");
@@ -1468,13 +1482,7 @@ public class DashboardEndpointTests(WebApplicationFactory<Program> factory)
         using var ceiling = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         ceiling.CancelAfter(TimeSpan.FromSeconds(30));
         var repoName = $"timeout-next-{Guid.NewGuid():N}";
-        var seed = SnapshotWithPrivateRepo();
-        seed = seed with
-        {
-            Repositories = seed
-                .Repositories.Select(repo => repo.Name == "public-repo" ? repo with { Name = repoName } : repo)
-                .ToArray(),
-        };
+        var seed = SnapshotWithPublicRepoRenamed(repoName);
         using var handler = new TimeoutThenSuccessHandler();
         using var client = CreateClient(seed, AdminKey, handler);
         using var firstRequest = CreateMergeRequest(repoName, 42);
