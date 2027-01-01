@@ -1,7 +1,7 @@
 # The published board, which the API serves from its web root. Pinned by digest so a rebuild of
 # a commit always carries the same board. Dependabot raises the bumps.
 # Always amd64, the only platform published: the stage supplies static files and runs nothing.
-FROM --platform=linux/amd64 ghcr.io/fixportal/fixportal-ci-frontend:latest@sha256:560571357b631fe5c8944dbae9fa2e2d0da86a24f0d1541e4948cd99cda431da AS ui
+FROM --platform=linux/amd64 ghcr.io/fixportal/fixportal-ci-frontend:latest@sha256:05fac814ef282cc2870c2d7824e4070d40a5b2ddbb04c30848b541bfe255fcd3 AS ui
 
 # Build stage: .NET SDK only, because the board arrives already built.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
